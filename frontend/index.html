@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arazi Rota</title>
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map"></div>
+  <aside id="panel">
+    <h1>Arazi Rota</h1>
+    <p class="hint">Haritada önce başlangıç, sonra bitiş noktasına tıklayın.</p>
+    <dl>
+      <dt>İmleç</dt><dd id="cursor">-</dd>
+      <dt>Başlangıç</dt><dd id="start">-</dd>
+      <dt>Bitiş</dt><dd id="end">-</dd>
+      <dt>Mesafe</dt><dd id="distance">-</dd>
+      <dt>Tahmini süre</dt><dd id="duration">-</dd>
+    </dl>
+    <label>Azami eğim: <span id="slopeVal">40</span>°
+      <input id="slope" type="range" min="10" max="60" value="40">
+    </label>
+    <div class="buttons">
+      <button id="gpx" disabled>GPX indir</button>
+      <button id="reset">Sıfırla</button>
+    </div>
+    <p id="error"></p>
+  </aside>
+  <script src="vendor/maplibre-gl.js"></script>
+  <script src="vendor/mgrs.min.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
