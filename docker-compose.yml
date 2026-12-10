@@ -3,5 +3,7 @@ services:
     build: .
     ports:
       - "8000:8000"
+    environment:
+      REGION: ${REGION:-antakya}
     volumes:
       - ./data:/srv/data

@@ -1,5 +1,8 @@
 __pycache__/
 .pytest_cache/
 .venv/
+results/
+# Veri klasörü: sadece hazırlanmış pilot bölgeler Git'e girer
 data/*
 !data/README.md
+!data/antakya/

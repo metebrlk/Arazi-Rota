@@ -1,0 +1,20 @@
+{
+  "id": "antakya",
+  "name": "Hatay - Antakya / Defne",
+  "bbox": [
+    36.0,
+    36.08,
+    36.3,
+    36.32
+  ],
+  "crs": "EPSG:32637",
+  "resolution_m": 30,
+  "notes": "6 Şubat 2023 depremlerinden etkilenen Antakya ve Defne merkez, Habib-i Neccar ve Amanos (Nur) Dağları eteği. Sınır şeridi kapsam dışı.",
+  "width": 927,
+  "height": 915,
+  "has_osm": false,
+  "elevation_range": [
+    1.0,
+    1793.17333984375
+  ]
+}

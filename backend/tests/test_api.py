@@ -1,47 +1,90 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import CENTER
 
-
-@pytest.fixture
-def client(demo_dem, monkeypatch):
+@pytest.fixture(scope="module")
+def client(region_dir):
     from app import config, main
 
-    monkeypatch.setattr(config, "DEM_PATH", demo_dem)
-    main.get_terrain.cache_clear()
+    config.REGION_DIR = region_dir
+    main.state.cache_clear()
+    main.static_layer_png.cache_clear()
     return TestClient(main.app)
 
 
-def _body():
-    lon, lat = CENTER
-    return {"start": [lon - 0.02, lat], "end": [lon + 0.02, lat + 0.01]}
+@pytest.fixture
+def body(center):
+    lon, lat = center
+    return {"points": [[lon - 0.02, lat], [lon + 0.02, lat + 0.01]]}
 
 
 def test_health(client):
     assert client.get("/api/health").json()["status"] == "ok"
 
 
-def test_coords(client):
-    r = client.get("/api/coords", params={"lat": 39.92, "lon": 32.85}).json()
-    assert r["mgrs"].startswith("36S")
-    assert client.get("/api/coords", params={"mgrs": "foo"}).status_code == 400
+def test_region(client):
+    r = client.get("/api/region").json()
+    assert r["id"] == "demo" and len(r["corners"]) == 4
+    assert {l["id"] for l in r["layers"]} >= {"hillshade", "slope", "landcover"}
 
 
-def test_route_geojson(client):
-    r = client.post("/api/route", json=_body())
+@pytest.mark.parametrize("name", ["hillshade", "slope", "landcover", "paths"])
+def test_layers(client, name):
+    r = client.get(f"/api/layers/{name}.png")
+    assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+
+
+def test_unknown_layer(client):
+    assert client.get("/api/layers/yok.png").status_code == 404
+
+
+def test_point(client, center):
+    r = client.get("/api/point", params={"lon": center[0], "lat": center[1]}).json()
+    assert r["in_region"] and "elevation_m" in r and r["mgrs"].startswith("37S")
+    assert client.get("/api/point", params={"lon": 30, "lat": 40}).json()["in_region"] is False
+
+
+def test_coords_parse(client):
+    assert client.get("/api/coords/parse", params={"q": "37S BA 44711 10147"}).status_code == 200
+    assert client.get("/api/coords/parse", params={"q": "abc"}).status_code == 400
+
+
+def test_route(client, body):
+    r = client.post("/api/route", json=body)
+    assert r.status_code == 200
+    props = r.json()["properties"]
+    assert props["stats"]["distance_m"] > 0
+    assert len(props["profile"]["elevation_m"]) == len(r.json()["geometry"]["coordinates"])
+
+
+def test_route_bad_model(client, body):
+    assert client.post("/api/route", json=body | {"params": {"model": "yok"}}).status_code == 400
+
+
+def test_route_compare(client, body):
+    r = client.post("/api/route/compare", json=body).json()
+    assert set(r["routes"]) == {"arazi", "tobler"}
+    assert 0 <= r["overlap_percent"] <= 100
+
+
+def test_route_gpx(client, body):
+    r = client.post("/api/route.gpx", json=body)
+    assert r.status_code == 200 and "<trkpt" in r.text and "<wpt" in r.text
+
+
+def test_route_outside(client, center):
+    r = client.post("/api/route", json={"points": [[30.0, 40.0], list(center)]})
+    assert r.status_code == 422
+
+
+def test_reachability(client, center):
+    r = client.post("/api/reachability", json={"point": list(center), "minutes": 30})
     assert r.status_code == 200
     data = r.json()
-    assert data["geometry"]["type"] == "LineString"
-    assert data["properties"]["distance_m"] > 0
+    assert data["image"]["url"].startswith("data:image/png;base64,")
+    assert data["stats"]["area_km2"] > 0
 
 
-def test_route_gpx(client):
-    r = client.post("/api/route.gpx", json=_body())
-    assert r.status_code == 200
-    assert "<trkpt" in r.text
-
-
-def test_route_outside(client):
-    body = {"start": [30.0, 40.0], "end": list(CENTER)}
-    assert client.post("/api/route", json=body).status_code == 422
+def test_viewshed(client, center):
+    r = client.post("/api/viewshed", json={"point": list(center), "radius_m": 2000})
+    assert r.status_code == 200 and r.json()["stats"]["visible_km2"] > 0

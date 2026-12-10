@@ -4,32 +4,165 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Arazi Rota</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="map"></div>
-  <aside id="panel">
-    <h1>Arazi Rota</h1>
-    <p class="hint">Haritada önce başlangıç, sonra bitiş noktasına tıklayın.</p>
-    <dl>
-      <dt>İmleç</dt><dd id="cursor">-</dd>
-      <dt>Başlangıç</dt><dd id="start">-</dd>
-      <dt>Bitiş</dt><dd id="end">-</dd>
-      <dt>Mesafe</dt><dd id="distance">-</dd>
-      <dt>Tahmini süre</dt><dd id="duration">-</dd>
-    </dl>
-    <label>Azami eğim: <span id="slopeVal">40</span>°
-      <input id="slope" type="range" min="10" max="60" value="40">
-    </label>
-    <div class="buttons">
-      <button id="gpx" disabled>GPX indir</button>
-      <button id="reset">Sıfırla</button>
-    </div>
-    <p id="error"></p>
+  <aside id="sidebar">
+    <header>
+      <h1>Arazi Rota</h1>
+      <span id="regionName" class="muted"></span>
+      <button id="helpBtn" class="icon" title="Kısayollar (?)">?</button>
+    </header>
+
+    <form id="search" autocomplete="off">
+      <input id="searchInput" placeholder="Koordinat: 36.2025, 36.1606 · 36°12'09&quot;N 36°09'38&quot;E · 37S BA 44711 10147  ( / )">
+    </form>
+    <p id="searchResult" class="muted small"></p>
+
+    <nav id="tabs">
+      <button data-tab="route" class="active">1 · Rota</button>
+      <button data-tab="reach">2 · Arama alanı</button>
+      <button data-tab="view">3 · Görüş</button>
+      <button data-tab="layers">4 · Katmanlar</button>
+    </nav>
+
+    <!-- ROTA -->
+    <section id="tab-route" class="tab active">
+      <p class="hint">Tıkla: nokta ekle · Sürükle: taşı · Sağ tık: sil · Ctrl+Z: geri al</p>
+      <ol id="waypoints"></ol>
+      <div class="row">
+        <label>Model
+          <select id="model">
+            <option value="arazi">Arazi modeli (yönlü eğim + örtü + yol)</option>
+            <option value="tobler">Klasik Tobler (sadece eğim)</option>
+          </select>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="compare"> İki modeli karşılaştır</label>
+
+      <details id="advanced">
+        <summary>Gelişmiş ayarlar</summary>
+        <label>Ekip hızı
+          <select id="speedPreset">
+            <option value="1">Normal (1.0)</option>
+            <option value="0.8">Yüklü ekip (0.8)</option>
+            <option value="0.6">Gece / kötü hava (0.6)</option>
+            <option value="0.45">Sedyeyle taşıma (0.45)</option>
+            <option value="custom">Özel</option>
+          </select>
+        </label>
+        <label>Hız katsayısı: <b id="speedVal">1.00</b>
+          <input id="speed" type="range" min="0.2" max="1.5" step="0.05" value="1">
+        </label>
+        <label>Azami eğim: <b id="slopeVal">40</b>°
+          <input id="maxSlope" type="range" min="10" max="70" step="1" value="40">
+        </label>
+        <label>Yapılaşmış alanda hız (enkaz): <b id="rubbleVal">0.50</b>
+          <input id="rubble" type="range" min="0.05" max="1" step="0.05" value="0.5">
+        </label>
+        <label class="check"><input type="checkbox" id="usePaths" checked> OSM yol ve patikalarını kullan</label>
+        <p class="muted small">Bu ayarlar Arama alanı sekmesinde de kullanılır.</p>
+      </details>
+
+      <div id="routeResult" class="result" hidden></div>
+      <div class="buttons">
+        <button id="gpxBtn" disabled>GPX indir</button>
+        <button id="geojsonBtn" disabled>GeoJSON indir</button>
+        <button id="shareBtn" disabled title="Rotayı bağlantı olarak kopyala">Bağlantı</button>
+        <button id="clearRoute">Temizle</button>
+      </div>
+    </section>
+
+    <!-- ARAMA ALANI -->
+    <section id="tab-reach" class="tab">
+      <p class="hint">Haritada bir nokta seçin. Örneğin kayıp kişinin son görüldüğü yer ya da toplanma alanı.</p>
+      <p id="reachPoint" class="mono small">Nokta seçilmedi</p>
+      <label>Süre: <b id="minutesVal">60</b> dk
+        <input id="minutes" type="range" min="10" max="360" step="5" value="60">
+      </label>
+      <div class="radio">
+        <label><input type="radio" name="dir" value="from" checked> Bu noktadan yürüyerek</label>
+        <label><input type="radio" name="dir" value="to"> Bu noktaya yürüyerek</label>
+      </div>
+      <div id="reachResult" class="result" hidden></div>
+      <div class="legend-gradient"><span>0 dk</span><i></i><span id="reachMax">60 dk</span></div>
+      <div class="buttons"><button id="clearReach">Temizle</button></div>
+    </section>
+
+    <!-- GÖRÜŞ -->
+    <section id="tab-view" class="tab">
+      <p class="hint">Gözcü, drone ya da telsiz rölesinin konumunu seçin. Mavi alanlar oradan görülebilir.</p>
+      <p id="viewPoint" class="mono small">Nokta seçilmedi</p>
+      <label>Gözlemci yüksekliği
+        <select id="observerPreset">
+          <option value="1.7">Ayakta insan (1.7 m)</option>
+          <option value="10">Bina çatısı / direk (10 m)</option>
+          <option value="50">Drone, alçak (50 m)</option>
+          <option value="120">Drone, yasal üst sınır (120 m)</option>
+        </select>
+      </label>
+      <label>Hedef yüksekliği: <b id="targetVal">1.7</b> m
+        <input id="target" type="range" min="0" max="20" step="0.1" value="1.7">
+      </label>
+      <label>Yarıçap: <b id="radiusVal">5</b> km
+        <input id="radius" type="range" min="1" max="15" step="0.5" value="5">
+      </label>
+      <div id="viewResult" class="result" hidden></div>
+      <div class="buttons"><button id="clearView">Temizle</button></div>
+    </section>
+
+    <!-- KATMANLAR -->
+    <section id="tab-layers" class="tab">
+      <div id="layerList"></div>
+      <h3>Altlık</h3>
+      <div class="radio">
+        <label><input type="radio" name="basemap" value="liberty" checked> Sokak</label>
+        <label><input type="radio" name="basemap" value="positron"> Sade</label>
+      </div>
+      <h3>Arazi örtüsü</h3>
+      <ul id="lcLegend" class="legend"></ul>
+      <h3>Eğim</h3>
+      <ul id="slopeLegend" class="legend"></ul>
+      <p class="muted small" id="sources">
+        Veri: Copernicus DEM GLO-30 (© DLR, Airbus, ESA), ESA WorldCover 2021 (CC BY 4.0),
+        © OpenStreetMap katkıcıları (ODbL).
+      </p>
+    </section>
   </aside>
+
+  <main>
+    <div id="map"></div>
+    <div id="status" class="mono small">
+      <span id="stCoord">-</span><span id="stMgrs"></span><span id="stInfo"></span>
+    </div>
+    <div id="profile" hidden>
+      <canvas id="profileCanvas"></canvas>
+      <div id="profileTip" class="mono small" hidden></div>
+    </div>
+    <div id="toast" hidden></div>
+    <div id="busy" hidden>Hesaplanıyor…</div>
+  </main>
+
+  <dialog id="help">
+    <h2>Kısayollar</h2>
+    <table>
+      <tr><td><kbd>1</kbd>–<kbd>4</kbd></td><td>Sekme değiştir</td></tr>
+      <tr><td><kbd>/</kbd></td><td>Koordinat arama</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Son rota noktasını geri al</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Açık sekmeyi temizle</td></tr>
+      <tr><td><kbd>H</kbd> / <kbd>E</kbd> / <kbd>O</kbd></td><td>Kabartma / eğim / arazi örtüsü katmanı</td></tr>
+      <tr><td><kbd>C</kbd></td><td>İmleçteki koordinatı (MGRS) kopyala</td></tr>
+      <tr><td>Sağ tık</td><td>Rota noktasını sil</td></tr>
+      <tr><td><kbd>Shift</kbd>+tık</td><td>Rotanın sonuna değil, en yakın yere ara nokta ekle</td></tr>
+    </table>
+    <p class="muted small">Koordinat arama ondalık derece, DMS ve MGRS kabul eder. Bulunan nokta açık sekmeye eklenir.</p>
+    <form method="dialog"><button>Kapat</button></form>
+  </dialog>
+
   <script src="vendor/maplibre-gl.js"></script>
   <script src="vendor/mgrs.min.js"></script>
-  <script src="main.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

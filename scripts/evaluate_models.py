@@ -1,0 +1,155 @@
+"""Araştırma deneyi: maliyet modelleri gerçek patikaları ne kadar iyi tahmin ediyor?
+
+Fikir: OpenStreetMap'teki patika ve toprak yollar, insanların arazide gerçekten
+yürüdüğü güzergahlardır. Bir patikanın iki ucunu alıp modele "buradan oraya en iyi
+yolu bul" diyoruz, ama modelin OSM yollarını görmesine izin VERMİYORUZ (use_paths=False).
+Model sadece eğim ve arazi örtüsüne bakarak gerçek patikaya ne kadar yakın bir rota
+buluyorsa, araziyi o kadar iyi modelliyor demektir.
+
+Ölçütler (her patika için):
+  * overlap_pct:     modelin rotasının, gerçek patikaya tolerance metreden yakın kısmının yüzdesi
+  * mean_dev_m:      rotanın patikaya ortalama uzaklığı (metre)
+  * length_ratio:    rota uzunluğu / patika uzunluğu
+
+Kullanım (önce prepare_region.py OSM ile çalıştırılmış olmalı):
+    python scripts/evaluate_models.py data/antakya --samples 200 --out results/antakya
+"""
+import argparse
+import csv
+import json
+import random
+import sys
+from pathlib import Path
+
+import numpy as np
+from rasterio.features import rasterize
+from rasterio.warp import transform_geom
+from scipy.ndimage import distance_transform_edt
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+
+from app.costmodel import CostParams  # noqa: E402
+from app.graph import GraphCache  # noqa: E402
+from app.region import load_region  # noqa: E402
+from app.routing import RouteError, find_route  # noqa: E402
+
+# Karşılaştırılan model varyantları. İstenirse buraya yenileri eklenir.
+VARIANTS = {
+    "tobler": CostParams(model="tobler", use_paths=False),
+    "arazi": CostParams(model="arazi", use_paths=False),
+    "arazi_egim30": CostParams(model="arazi", use_paths=False, max_slope_deg=30),
+}
+
+
+def trail_candidates(ways: dict, min_len: float, max_len: float, crs) -> list[dict]:
+    """Uzunluğu uygun olan patika (3) ve toprak yol (2) parçaları."""
+    out = []
+    for f in ways["features"]:
+        if f["properties"]["class"] not in (2, 3):
+            continue
+        geom = transform_geom("EPSG:4326", crs, f["geometry"])
+        xy = np.array(geom["coordinates"])
+        length = float(np.hypot(*np.diff(xy, axis=0).T).sum())
+        if min_len <= length <= max_len:
+            out.append({"feature": f, "geom": geom, "length": length})
+    return out
+
+
+def evaluate(region_dir: Path, samples: int, tolerance: float, min_len: float, max_len: float,
+             seed: int, out_dir: Path) -> None:
+    region = load_region(region_dir)
+    ways_file = region_dir / "osm_ways.geojson"
+    if not ways_file.exists():
+        sys.exit(f"{ways_file} yok. prepare_region.py'yi OSM ile (--no-osm olmadan) çalıştırın.")
+    ways = json.loads(ways_file.read_text(encoding="utf-8"))
+    cands = trail_candidates(ways, min_len, max_len, region.crs)
+    if not cands:
+        sys.exit("Uygun uzunlukta patika bulunamadı.")
+    random.Random(seed).shuffle(cands)
+    cands = cands[:samples]
+    print(f"{len(cands)} patika test edilecek ({min_len:.0f}-{max_len:.0f} m)")
+
+    graphs = GraphCache(region, size=len(VARIANTS))
+    rows = []
+    for i, c in enumerate(cands, 1):
+        coords = c["feature"]["geometry"]["coordinates"]
+        start, end = coords[0], coords[-1]
+        # Bu patikanın piksellerine olan uzaklık haritası
+        mask = rasterize([(c["geom"], 1)], out_shape=region.shape, transform=region.transform,
+                         all_touched=True, dtype="uint8")
+        dist_to_trail = distance_transform_edt(mask == 0) * region.cell_size
+        for name, params in VARIANTS.items():
+            try:
+                r = find_route(region, graphs.get(params), [start, end])
+            except RouteError as exc:
+                rows.append({"trail": c["feature"]["properties"]["osm_id"], "model": name, "error": str(exc)})
+                continue
+            d = dist_to_trail[r.rows, r.cols]
+            rows.append({
+                "trail": c["feature"]["properties"]["osm_id"],
+                "highway": c["feature"]["properties"]["highway"],
+                "model": name,
+                "trail_length_m": round(c["length"], 1),
+                "route_length_m": r.stats["distance_m"],
+                "length_ratio": round(r.stats["distance_m"] / c["length"], 3),
+                "overlap_pct": round(float((d <= tolerance).mean() * 100), 1),
+                "mean_dev_m": round(float(d.mean()), 1),
+                "error": "",
+            })
+        if i % 20 == 0:
+            print(f"  {i}/{len(cands)}")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with open(out_dir / "results.csv", "w", newline="", encoding="utf-8") as fh:
+        fields = ["trail", "highway", "model", "trail_length_m", "route_length_m",
+                  "length_ratio", "overlap_pct", "mean_dev_m", "error"]
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        w.writerows(rows)
+
+    lines = [f"# Model karşılaştırması: {region.meta.get('name')}", "",
+             f"Patika sayısı: {len(cands)}, tolerans: {tolerance:.0f} m, uzunluk: {min_len:.0f}-{max_len:.0f} m", "",
+             "| Model | Örtüşme % (medyan) | Örtüşme % (ort.) | Ort. sapma m (medyan) | Uzunluk oranı (medyan) | Hata |",
+             "|---|---|---|---|---|---|"]
+    for name in VARIANTS:
+        ok = [r for r in rows if r["model"] == name and not r["error"]]
+        err = sum(1 for r in rows if r["model"] == name and r["error"])
+        if not ok:
+            lines.append(f"| {name} | - | - | - | - | {err} |")
+            continue
+        ov = np.array([r["overlap_pct"] for r in ok])
+        dev = np.array([r["mean_dev_m"] for r in ok])
+        lr = np.array([r["length_ratio"] for r in ok])
+        lines.append(f"| {name} | {np.median(ov):.1f} | {ov.mean():.1f} | {np.median(dev):.0f} | "
+                     f"{np.median(lr):.2f} | {err} |")
+
+    # Eşleştirilmiş karşılaştırma: aynı patikada arazi modeli tobler'den iyi mi?
+    by_trail = {}
+    for r in rows:
+        if not r["error"]:
+            by_trail.setdefault(r["trail"], {})[r["model"]] = r["overlap_pct"]
+    pairs = [(v["arazi"], v["tobler"]) for v in by_trail.values() if "arazi" in v and "tobler" in v]
+    if len(pairs) >= 10:
+        from scipy.stats import wilcoxon
+
+        a, t = np.array(pairs).T
+        stat = wilcoxon(a, t)
+        lines += ["", f"Eşleştirilmiş test (arazi vs tobler, örtüşme %): {len(pairs)} patika, "
+                  f"arazi daha iyi: {(a > t).sum()}, eşit: {(a == t).sum()}, daha kötü: {(a < t).sum()}. "
+                  f"Wilcoxon p = {stat.pvalue:.4g}"]
+    (out_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("region_dir", type=Path)
+    p.add_argument("--samples", type=int, default=200)
+    p.add_argument("--tolerance", type=float, default=60.0)
+    p.add_argument("--min-length", type=float, default=800.0)
+    p.add_argument("--max-length", type=float, default=6000.0)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--out", type=Path, default=ROOT / "results")
+    a = p.parse_args()
+    evaluate(a.region_dir, a.samples, a.tolerance, a.min_length, a.max_length, a.seed, a.out)

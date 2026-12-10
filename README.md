@@ -1,56 +1,114 @@
 # Arazi Rota
 
-Afet sonrası arama-kurtarma ekipleri için **arazi farkında yaya rota planlayıcı**.
-Yol ağına bağlı kalmadan, arazinin eğimine (ileride arazi örtüsüne de) göre en hızlı
-yürüme rotasını hesaplar, koordinatları enlem/boylam ve MGRS olarak gösterir,
-rotayı GPX olarak dışa aktarır. Bulut servisine bağımlı değildir, Docker ile yerelde çalışır.
+Afet sonrası arama-kurtarma ekipleri için **arazi farkında yaya rota ve alan analizi aracı**.
+Yol ağına bağlı kalmadan arazinin eğimine, yönüne, örtüsüne ve (deprem sonrası) yapılaşmış
+alanlardaki enkaza göre en hızlı yürüme rotasını hesaplar. Bir noktadan belirli sürede
+ulaşılabilecek alanı ve bir gözlem noktasından görülebilen alanı çıkarır. Bulut servisine
+bağımlı değildir: Docker ile tek bilgisayarda, internet olmadan da çalışır.
 
-## Durum
+Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 30 m çözünürlük.
 
-Erken geliştirme (1. hafta). Şu an yapay bir yükseklik modeliyle çalışıyor.
+## Özellikler
 
-- [x] FastAPI arka uç: `/api/route`, `/api/route.gpx`, `/api/coords`
-- [x] Eğime göre maliyet (Tobler yürüyüş fonksiyonu) ve en düşük maliyetli rota
-- [x] MapLibre ön yüz: nokta seçimi, rota çizimi, MGRS gösterimi, GPX indirme
-- [ ] Pilot bölge için Copernicus DEM GLO-30 hazırlama
-- [ ] ESA WorldCover ile arazi örtüsü maliyeti
-- [ ] Kendi PMTiles altlığı (çevrimdışı)
-- [ ] OSM patikalarıyla karşılaştırma (araştırma kısmı)
+**Rota**
+- Ara noktalı rota (sürükle-bırak, sağ tıkla silme, Shift+tık ile en uygun yere ara nokta ekleme)
+- İki maliyet modeli: *Arazi modeli* (yönlü Tobler + arazi örtüsü + OSM yol/patika + enkaz cezası)
+  ve *Klasik Tobler* (sadece eğim). İkisi aynı anda çizilip karşılaştırılabilir.
+- Ekip profilleri: normal, yüklü, gece, sedyeyle taşıma (hız katsayısı)
+- Azami eğim sınırı, enkaz katsayısı, yol kullanımı ayarlanabilir
+- Mesafe, süre, tırmanış/iniş, en dik nokta, arazi örtüsü ve zemin dağılımı
+- Etkileşimli yükseklik profili (grafikte gezinince haritada konum gösterilir)
+- GPX (izleme + ara noktalar) ve GeoJSON dışa aktarma, rotayı bağlantı olarak paylaşma
+
+**Arama alanı (ulaşılabilirlik)**
+- *Bu noktadan*: kayıp kişinin son görüldüğü yerden X dakikada yürüyerek ulaşabileceği alan
+- *Bu noktaya*: ekibin X dakikada toplanma alanına hangi bölgelerden ulaşabileceği
+- Yönlü model sayesinde iki sonuç farklıdır (yokuş aşağı yayılmak yokuş yukarıdan kolaydır)
+- Eş-süre çizgileri ve alan (km²)
+
+**Görüş alanı (viewshed)**
+- Gözcü, bina, drone (50 / 120 m) yüksekliği seçenekleri, hedef yüksekliği, 15 km'ye kadar yarıçap
+- Dünya eğriliği ve atmosferik kırılma düzeltmesi. Telsiz röle ve drone konumu planlamak için.
+
+**Harita ve koordinat**
+- Gölgeli kabartma, eğim sınıfları, arazi örtüsü ve OSM yol katmanları (saydamlık ayarlı)
+- Koordinat arama: ondalık derece, DMS (Türkçe K/G/D/B dahil) ve MGRS
+- Durum çubuğunda imleç konumu (DD + MGRS), yükseklik, eğim ve arazi türü
+- Klavye kısayolları (`?` ile listelenir), altlık haritaya ulaşılamazsa çevrimdışı görünüm
+
+**Araştırma**
+- `scripts/evaluate_models.py`: modellerin rotalarını OSM'deki gerçek patikalarla karşılaştırır
+  (örtüşme, sapma, uzunluk oranı, eşleştirilmiş Wilcoxon testi). Ayrıntı: [docs/yontem.md](docs/yontem.md)
 
 ## Çalıştırma
 
-Docker ile:
+Docker ile (Antakya verisi imajın içinde gelir):
 
 ```bash
-python scripts/make_demo_dem.py     # data/dem.tif üretir (rasterio ve pyproj gerekir)
 docker compose up --build
 ```
 
-Sonra tarayıcıda http://localhost:8000 adresini açın.
+Tarayıcıda http://localhost:8000 adresini açın.
 
 Docker'sız geliştirme:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r backend/requirements-dev.txt
-python scripts/make_demo_dem.py
 cd backend && uvicorn app.main:app --reload
 ```
 
 Testler: `cd backend && pytest`
 
-## Nasıl çalışıyor
+### OSM yol ve patikalarını eklemek
 
-1. Yükseklik modelinden her pikselin eğimi hesaplanır.
-2. Tobler yürüyüş fonksiyonu eğimi yürüme hızına çevirir (düzde ~5 km/s).
-   Bir pikseli geçme süresi = piksel boyu / hız. Bu süre pikselin "maliyeti"dir.
-3. Azami eğimden dik pikseller geçilemez sayılır.
-4. `scikit-image` içindeki `route_through_array` iki nokta arasında toplam
-   maliyeti en düşük yolu bulur (Dijkstra benzeri).
+Repodaki Antakya verisinde OSM katmanı boştur. Eklemek için (internet gerekir, ~1 dk):
 
-## Veri kaynakları
+```bash
+python scripts/prepare_region.py regions/antakya.json
+```
 
-- Copernicus DEM GLO-30 (© DLR e.V. 2010-2014 ve © Airbus Defence and Space GmbH 2014-2018, ESA tarafından Copernicus Programı kapsamında sağlanmıştır)
-- ESA WorldCover 10 m (CC BY 4.0)
-- OpenStreetMap (© OpenStreetMap katkıcıları, ODbL)
-- Altlık harita (geçici): OpenFreeMap
+Bu komut DEM ve arazi örtüsünü de yeniden indirir. Ardından araştırma deneyi:
+
+```bash
+python scripts/evaluate_models.py data/antakya --samples 200 --out results/antakya
+```
+
+### Yeni bölge
+
+`regions/antakya.json` dosyasını kopyalayıp `bbox` (boylam/enlem) ve `crs` (UTM dilimi) değerlerini
+değiştirin, `prepare_region.py` ile hazırlayın ve `REGION=<id>` ile başlatın.
+
+## Proje yapısı
+
+```
+backend/app/
+  region.py      bölge verisini yükleme, koordinat dönüşümleri
+  costmodel.py   Tobler fonksiyonu, arazi örtüsü ve yol katsayıları
+  graph.py       ızgarayı 16 yönlü, yönlü grafa çevirme + Dijkstra (scipy)
+  routing.py     ara noktalı rota ve istatistikler
+  analysis.py    ulaşılabilirlik ve görüş alanı
+  layers.py      raster katmanları PNG'ye çevirme
+  coords.py      DD / DMS / MGRS ayrıştırma ve biçimleme
+  main.py        FastAPI uç noktaları
+frontend/        MapLibre GL tabanlı arayüz (derleme adımı yok)
+scripts/         veri hazırlama, yapay test bölgesi, model değerlendirme
+regions/         bölge tanımları
+data/antakya/    hazırlanmış pilot bölge verisi
+```
+
+API belgeleri sunucu çalışırken http://localhost:8000/docs adresindedir.
+
+## Lisans
+
+Kod MIT lisanslıdır (bkz. [LICENSE](LICENSE)). Veri kaynaklarının kendi lisansları aşağıdadır.
+
+## Veri kaynakları ve lisanslar
+
+- Copernicus DEM GLO-30: © DLR e.V. 2010-2014 ve © Airbus Defence and Space GmbH 2014-2018,
+  ESA tarafından Copernicus Programı kapsamında sağlanmıştır.
+- ESA WorldCover 10 m 2021 v200: © ESA WorldCover project 2021 / Contains modified Copernicus
+  Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0.
+- OpenStreetMap: © OpenStreetMap katkıcıları, ODbL.
+- Altlık harita: OpenFreeMap (OpenMapTiles şeması, © OpenStreetMap katkıcıları).
+- MapLibre GL JS (BSD-3), mgrs (MIT): `frontend/vendor/` altında lisanslarıyla birlikte.
