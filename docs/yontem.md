@@ -94,7 +94,23 @@ hesaplanır. Rotanın patikaya 60 m'den yakın kısmının yüzdesi (örtüşme)
 oranı ölçülür. Modeller aynı patikalar üzerinde eşleştirilmiş Wilcoxon işaretli sıralar testiyle
 karşılaştırılır.
 
-**Sonuç:** OSM verisi indirildikten sonra `scripts/evaluate_models.py` ile üretilecek.
+Kıyas tabanı olarak iki uç arasındaki düz çizgi de aynı ölçütlerle değerlendirilir. Patikalar ortalama
+eğimlerine göre üç banda ayrılır. Sadece tamamen bölge içinde kalan patikalar kullanılır.
+
+**İlk sonuç (Antakya, 300 patika, seed 42):** Ayrıntı `results/antakya/summary.md`.
+
+- İki model de düz çizgiden açıkça iyi: medyan örtüşme %80-81, düz çizgide %67. Fark dik arazide
+  en büyük (%84-85 ve %67). Yani eğim bilgisi gerçek güzergahları açıklıyor.
+- Arazi modeli klasik Tobler'den **anlamlı olarak iyi değil** (Wilcoxon p = 0.52). Sadece düz
+  arazide (<5°, n = 40) biraz önde (%78 ve %73).
+- %30 eğim sınırı sonucu değiştirmedi. Tobler fonksiyonu 30° üstü yamaçları zaten çok yavaş
+  saydığından en iyi rotalar oralardan geçmiyor.
+- Örneklemin %90'ı toprak yol (`track`). Bunlar çoğunlukla tarla ve orman yolu olduğu için
+  arazi örtüsü katsayılarını sınamak açısından zayıf bir örneklem. Bölgede yaya patikası (`path`,
+  `footway`) sayısı az (~160).
+
+**Sonraki adım:** Katsayıları verinin yarısında kalibre edip diğer yarısında sınamak (eğitim/test
+ayrımı), yönlü modelin asıl farkı olan iniş/çıkış asimetrisini ayrıca ölçmek.
 
 ## 7. Bilinen sınırlamalar
 

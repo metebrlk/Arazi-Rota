@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from app.costmodel import CostParams  # noqa: E402
 from app.graph import GraphCache  # noqa: E402
-from app.region import load_region  # noqa: E402
+from app.region import load_region, slope_degrees  # noqa: E402
 from app.routing import RouteError, find_route  # noqa: E402
 
 # Karşılaştırılan model varyantları. İstenirse buraya yenileri eklenir.
@@ -42,28 +42,52 @@ VARIANTS = {
 }
 
 
-def trail_candidates(ways: dict, min_len: float, max_len: float, crs) -> list[dict]:
-    """Uzunluğu uygun olan patika (3) ve toprak yol (2) parçaları."""
+def trail_candidates(ways: dict, region, min_len: float, max_len: float,
+                     highways: set[str] | None) -> list[dict]:
+    """Uzunluğu uygun, tamamen bölge içinde kalan patika (3) ve toprak yol (2) parçaları."""
     out = []
     for f in ways["features"]:
-        if f["properties"]["class"] not in (2, 3):
+        props = f["properties"]
+        if props["class"] not in (2, 3) or (highways and props["highway"] not in highways):
             continue
-        geom = transform_geom("EPSG:4326", crs, f["geometry"])
+        geom = transform_geom("EPSG:4326", region.crs, f["geometry"])
         xy = np.array(geom["coordinates"])
         length = float(np.hypot(*np.diff(xy, axis=0).T).sum())
-        if min_len <= length <= max_len:
-            out.append({"feature": f, "geom": geom, "length": length})
+        if not (min_len <= length <= max_len):
+            continue
+        cols, rows = ~region.transform @ (xy[:, 0], xy[:, 1])
+        if not all(region.contains(int(r), int(c)) for r, c in zip(rows, cols)):
+            continue
+        rc = np.column_stack([rows, cols]).astype(int)
+        out.append({"feature": f, "geom": geom, "length": length, "rc": rc})
     return out
 
 
+def straight_line(region, a_rc, b_rc):
+    """Kıyas tabanı: iki uç arasındaki düz çizginin pikselleri."""
+    n = int(max(abs(b_rc[0] - a_rc[0]), abs(b_rc[1] - a_rc[1]))) + 1
+    t = np.linspace(0, 1, n)
+    rows = np.rint(a_rc[0] + t * (b_rc[0] - a_rc[0])).astype(int)
+    cols = np.rint(a_rc[1] + t * (b_rc[1] - a_rc[1])).astype(int)
+    xy = np.column_stack([rows, cols]) * region.cell_size
+    z = region.elevation[rows, cols]
+    length = float(np.hypot(np.hypot(*np.diff(xy, axis=0).T), np.diff(z)).sum())
+    return rows, cols, length
+
+
+def slope_band(mean_slope: float) -> str:
+    return "düz (<5°)" if mean_slope < 5 else "orta (5-15°)" if mean_slope < 15 else "dik (>15°)"
+
+
 def evaluate(region_dir: Path, samples: int, tolerance: float, min_len: float, max_len: float,
-             seed: int, out_dir: Path) -> None:
+             seed: int, out_dir: Path, highways: set[str] | None = None) -> None:
     region = load_region(region_dir)
     ways_file = region_dir / "osm_ways.geojson"
     if not ways_file.exists():
         sys.exit(f"{ways_file} yok. prepare_region.py'yi OSM ile (--no-osm olmadan) çalıştırın.")
     ways = json.loads(ways_file.read_text(encoding="utf-8"))
-    cands = trail_candidates(ways, min_len, max_len, region.crs)
+    cands = trail_candidates(ways, region, min_len, max_len, highways)
+    slope = slope_degrees(region.elevation, region.cell_size)
     if not cands:
         sys.exit("Uygun uzunlukta patika bulunamadı.")
     random.Random(seed).shuffle(cands)
@@ -79,20 +103,26 @@ def evaluate(region_dir: Path, samples: int, tolerance: float, min_len: float, m
         mask = rasterize([(c["geom"], 1)], out_shape=region.shape, transform=region.transform,
                          all_touched=True, dtype="uint8")
         dist_to_trail = distance_transform_edt(mask == 0) * region.cell_size
+        trail_slope = float(slope[c["rc"][:, 0], c["rc"][:, 1]].mean())
+        base = {"trail": c["feature"]["properties"]["osm_id"],
+                "highway": c["feature"]["properties"]["highway"],
+                "trail_length_m": round(c["length"], 1),
+                "trail_slope_deg": round(trail_slope, 1),
+                "slope_band": slope_band(trail_slope)}
+        candidates = {}
         for name, params in VARIANTS.items():
             try:
                 r = find_route(region, graphs.get(params), [start, end])
+                candidates[name] = (r.rows, r.cols, r.stats["distance_m"])
             except RouteError as exc:
-                rows.append({"trail": c["feature"]["properties"]["osm_id"], "model": name, "error": str(exc)})
-                continue
-            d = dist_to_trail[r.rows, r.cols]
-            rows.append({
-                "trail": c["feature"]["properties"]["osm_id"],
-                "highway": c["feature"]["properties"]["highway"],
+                rows.append(base | {"model": name, "error": str(exc)})
+        candidates["duz_cizgi"] = straight_line(region, c["rc"][0], c["rc"][-1])
+        for name, (rr, cc, length) in candidates.items():
+            d = dist_to_trail[rr, cc]
+            rows.append(base | {
                 "model": name,
-                "trail_length_m": round(c["length"], 1),
-                "route_length_m": r.stats["distance_m"],
-                "length_ratio": round(r.stats["distance_m"] / c["length"], 3),
+                "route_length_m": round(length, 1),
+                "length_ratio": round(length / c["length"], 3),
                 "overlap_pct": round(float((d <= tolerance).mean() * 100), 1),
                 "mean_dev_m": round(float(d.mean()), 1),
                 "error": "",
@@ -102,7 +132,7 @@ def evaluate(region_dir: Path, samples: int, tolerance: float, min_len: float, m
 
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / "results.csv", "w", newline="", encoding="utf-8") as fh:
-        fields = ["trail", "highway", "model", "trail_length_m", "route_length_m",
+        fields = ["trail", "highway", "slope_band", "trail_slope_deg", "model", "trail_length_m", "route_length_m",
                   "length_ratio", "overlap_pct", "mean_dev_m", "error"]
         w = csv.DictWriter(fh, fieldnames=fields)
         w.writeheader()
@@ -112,7 +142,8 @@ def evaluate(region_dir: Path, samples: int, tolerance: float, min_len: float, m
              f"Patika sayısı: {len(cands)}, tolerans: {tolerance:.0f} m, uzunluk: {min_len:.0f}-{max_len:.0f} m", "",
              "| Model | Örtüşme % (medyan) | Örtüşme % (ort.) | Ort. sapma m (medyan) | Uzunluk oranı (medyan) | Hata |",
              "|---|---|---|---|---|---|"]
-    for name in VARIANTS:
+    models = [*VARIANTS, "duz_cizgi"]
+    for name in models:
         ok = [r for r in rows if r["model"] == name and not r["error"]]
         err = sum(1 for r in rows if r["model"] == name and r["error"])
         if not ok:
@@ -123,6 +154,16 @@ def evaluate(region_dir: Path, samples: int, tolerance: float, min_len: float, m
         lr = np.array([r["length_ratio"] for r in ok])
         lines.append(f"| {name} | {np.median(ov):.1f} | {ov.mean():.1f} | {np.median(dev):.0f} | "
                      f"{np.median(lr):.2f} | {err} |")
+
+    lines += ["", "Eğim bandına göre medyan örtüşme % (patika sayısı):", "",
+              "| Bant | n | " + " | ".join(models) + " |", "|---|---|" + "---|" * len(models)]
+    for band in ("düz (<5°)", "orta (5-15°)", "dik (>15°)"):
+        cells = []
+        n = len({r["trail"] for r in rows if r.get("slope_band") == band})
+        for name in models:
+            ov = [r["overlap_pct"] for r in rows if r["model"] == name and r.get("slope_band") == band and not r["error"]]
+            cells.append(f"{np.median(ov):.1f}" if ov else "-")
+        lines.append(f"| {band} | {n} | " + " | ".join(cells) + " |")
 
     # Eşleştirilmiş karşılaştırma: aynı patikada arazi modeli tobler'den iyi mi?
     by_trail = {}
@@ -151,5 +192,7 @@ if __name__ == "__main__":
     p.add_argument("--max-length", type=float, default=6000.0)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--out", type=Path, default=ROOT / "results")
+    p.add_argument("--highway", default="", help="virgülle ayrılmış OSM highway değerleri, ör. path,footway")
     a = p.parse_args()
-    evaluate(a.region_dir, a.samples, a.tolerance, a.min_length, a.max_length, a.seed, a.out)
+    hw = {h.strip() for h in a.highway.split(",") if h.strip()} or None
+    evaluate(a.region_dir, a.samples, a.tolerance, a.min_length, a.max_length, a.seed, a.out, hw)
