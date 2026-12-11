@@ -109,8 +109,43 @@ eğimlerine göre üç banda ayrılır. Sadece tamamen bölge içinde kalan pati
   arazi örtüsü katsayılarını sınamak açısından zayıf bir örneklem. Bölgede yaya patikası (`path`,
   `footway`) sayısı az (~160).
 
-**Sonraki adım:** Katsayıları verinin yarısında kalibre edip diğer yarısında sınamak (eğitim/test
-ayrımı), yönlü modelin asıl farkı olan iniş/çıkış asimetrisini ayrıca ölçmek.
+### 6.1 Kalibrasyon (eğitim/test)
+
+Varsayılan katsayıların tahmine dayalı olması nedeniyle, katsayılar veriden öğrenildiğinde arazi
+örtüsünün işe yarayıp yaramadığı sınandı (`scripts/calibrate.py`, ayrıntı `results/antakya/calibration.md`).
+
+- Uygun 316 patika rastgele ikiye bölündü: 158 eğitim, 158 test. Test kümesi kalibrasyonda kullanılmadı.
+- Altı sınıfın (orman, çalılık, çayır, tarım, yapılaşmış, çıplak) katsayısı 0.10-1.00 aralığında
+  koordinat inişle, eğitim kümesindeki ortalama örtüşmeyi en yükseğe çıkaracak şekilde seçildi.
+- Kalibre katsayılar: orman 0.80, çalılık 0.55, çayır 0.95, tarım 1.00, yapılaşmış 0.95, çıplak 0.30.
+  Çoğu 1'e yaklaştı, yani veri arazi örtüsü cezasını büyük ölçüde geri çekti.
+
+**Test kümesi sonucu** (ortalama örtüşme farkı, yüzde puan, %95 bootstrap güven aralığı):
+
+| Karşılaştırma | Fark | %95 GA | Wilcoxon p |
+|---|---|---|---|
+| Kalibre arazi − Tobler | +0.6 | [−2.4, +3.7] | 0.93 |
+| Kalibre arazi − varsayılan arazi | +1.0 | [−2.0, +3.9] | 0.65 |
+| Tobler − düz çizgi | **+8.1** | **[+4.6, +12.0]** | **0.0002** |
+
+### 6.2 Yorum
+
+1. **Eğim modeli gerçek güzergahları anlamlı olarak açıklıyor.** Tobler, düz çizgiye göre
+   örtüşmeyi ~8 puan artırıyor ve fark istatistiksel olarak anlamlı.
+2. **Arazi örtüsü, 30 m çözünürlükte ek açıklama gücü sağlamıyor.** Veriden öğrenilen katsayılar
+   bile test kümesinde Tobler'i anlamlı olarak geçemedi. Bu negatif bir sonuçtur ve raporda
+   olduğu gibi verilmelidir.
+3. Olası nedenler: (a) Örneklemin büyük çoğunluğu tarla ve orman yolu. Bunlar arazi örtüsüne göre
+   değil, parsel sınırlarına ve mülkiyete göre çizilir. (b) WorldCover 10 m'den 30 m'ye indirgenince
+   ince orman/tarla sınırları kayboluyor. (c) Bölgedeki yaya patikası sayısı (~160) ayrı bir analiz
+   için yetersiz.
+4. Uygulamada varsayılan katsayılar değiştirilmedi, çünkü veri yeni bir değeri desteklemiyor.
+   Enkaz katsayısı deprem senaryosu için tutuldu, ama bu katsayı da bu deneyle doğrulanamaz
+   (OSM patikaları depremden önceki duruma göre çizilmiş).
+
+**Sonraki adım için öneriler:** GPS izleri (ör. OSM GPS izleri, Wikiloc) ile yaya hareketini
+doğrudan ölçmek, daha fazla yaya patikası olan dağlık bir bölgede (ör. Amanos yüksek kesimleri)
+deneyi tekrarlamak, 10 m çözünürlükte çalışmak.
 
 ## 7. Bilinen sınırlamalar
 

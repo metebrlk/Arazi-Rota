@@ -37,7 +37,7 @@ Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 3
 - Klavye kısayolları (`?` ile listelenir), altlık haritaya ulaşılamazsa çevrimdışı görünüm
 
 **Araştırma**
-- `scripts/evaluate_models.py`: modellerin rotalarını OSM'deki gerçek patikalarla karşılaştırır
+- `scripts/evaluate_models.py` ve `scripts/calibrate.py`: modellerin rotalarını OSM'deki gerçek patikalarla karşılaştırır, katsayıları eğitim/test ayrımıyla kalibre eder
   (örtüşme, sapma, uzunluk oranı, eşleştirilmiş Wilcoxon testi). Ayrıntı: [docs/yontem.md](docs/yontem.md)
 
 ## Çalıştırma

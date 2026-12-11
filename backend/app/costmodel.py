@@ -41,13 +41,19 @@ class CostParams:
     speed_factor: float = 1.0     # ekip hızı (ör. 0.7 = yüklü ekip / gece)
     rubble_factor: float = 0.5    # yapılaşmış alandaki hız çarpanı (deprem sonrası enkaz)
     use_paths: bool = True        # OSM yol/patikalarını kullan
+    # Arazi örtüsü katsayılarını değiştirmek için: ((sınıf, katsayı), ...). None = varsayılanlar.
+    # Kalibrasyon scripti bunu kullanır. 50 (yapılaşmış) verilirse rubble_factor'ın yerine geçer.
+    landcover_factors: tuple[tuple[int, float], ...] | None = None
 
     def normalized(self) -> "CostParams":
         """Önbellek anahtarı olarak kullanılabilmesi için değerleri yuvarlar."""
         if self.model not in MODELS:
             raise ValueError(f"bilinmeyen model: {self.model}")
+        lf = None
+        if self.landcover_factors:
+            lf = tuple(sorted((int(k), round(float(v), 3)) for k, v in self.landcover_factors))
         return CostParams(self.model, round(self.max_slope_deg, 1), round(self.speed_factor, 2),
-                          round(self.rubble_factor, 2), self.use_paths)
+                          round(self.rubble_factor, 2), self.use_paths, lf)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -74,10 +80,13 @@ def surface_factor(landcover: np.ndarray, paths: np.ndarray, p: CostParams) -> n
     for code, f in LANDCOVER_FACTOR.items():
         lut[code] = f
     lut[50] = p.rubble_factor
+    for code, f in p.landcover_factors or ():
+        lut[code] = f
+    rubble = lut[50]
     factor = lut[landcover]
     if p.use_paths:
         for cls, f in PATH_FACTOR.items():
             on_path = paths == cls
             # Yapılaşmış alandaki yollar da enkazdan etkilenir
-            factor[on_path] = np.where(landcover[on_path] == 50, min(f, p.rubble_factor * 1.4), f)
+            factor[on_path] = np.where(landcover[on_path] == 50, min(f, rubble * 1.4), f)
     return factor
