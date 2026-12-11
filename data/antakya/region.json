@@ -12,7 +12,7 @@
   "notes": "6 Şubat 2023 depremlerinden etkilenen Antakya ve Defne merkez, Habib-i Neccar ve Amanos (Nur) Dağları eteği. Sınır şeridi kapsam dışı.",
   "width": 927,
   "height": 915,
-  "has_osm": false,
+  "has_osm": true,
   "elevation_range": [
     1.0,
     1793.17333984375
