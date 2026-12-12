@@ -99,6 +99,12 @@ data/antakya/    hazırlanmış pilot bölge verisi
 
 API belgeleri sunucu çalışırken http://localhost:8000/docs adresindedir.
 
+## Geliştirme süreci
+
+Problem tanımı, pilot bölge seçimi, kapsam kararları ve araştırma sonuçlarının yorumu proje sahibine
+aittir. Kodun yazımında ve belgelerin hazırlanmasında yapay zekâ destekli bir kodlama aracından
+(Anthropic Claude) yararlanılmıştır.
+
 ## Lisans
 
 Kod MIT lisanslıdır (bkz. [LICENSE](LICENSE)). Veri kaynaklarının kendi lisansları aşağıdadır.
