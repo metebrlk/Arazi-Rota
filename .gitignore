@@ -6,3 +6,4 @@ results/
 data/*
 !data/README.md
 !data/antakya/
+!data/amanos/

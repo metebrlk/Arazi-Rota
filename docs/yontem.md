@@ -143,6 +143,32 @@ Varsayılan katsayıların tahmine dayalı olması nedeniyle, katsayılar veride
    Enkaz katsayısı deprem senaryosu için tutuldu, ama bu katsayı da bu deneyle doğrulanamaz
    (OSM patikaları depremden önceki duruma göre çizilmiş).
 
+### 6.3 İkinci bölge: Amanos Dağları (Belen-Güzelyayla)
+
+Aynı deney daha dağlık ve yaya patikası olması beklenen bir bölgede tekrarlandı
+(`regions/amanos.json`, ayrıntı `results/amanos/`). 239 uygun patika, 119 eğitim / 120 test.
+
+| Karşılaştırma (test kümesi) | Fark | %95 GA | Wilcoxon p |
+|---|---|---|---|
+| Varsayılan arazi − Tobler | +1.8 | [−2.6, +6.3] | 0.46 |
+| Kalibre arazi − Tobler | +1.8 | [−1.9, +5.6] | 0.44 |
+| Tobler − düz çizgi | **+10.6** | **[+6.3, +15.0]** | **<0.0001** |
+
+- Beklenenin aksine bölgede de yaya patikası az: OSM'de 0.5 km'den uzun, bölge içinde kalan sadece
+  7 yaya patikası var. Bu yüzden "sadece yaya patikaları" kalibrasyonu yapılamadı (en az 40 gerekli).
+  Örneklem yine büyük ölçüde toprak yollardan oluşuyor.
+- Arazi modeli burada Tobler'den hafifçe önde (medyan örtüşme %87.5 ve %83.3) ama fark anlamlı değil.
+- Kalibrasyon test kümesinde kazanç sağlamadı (−0.05 puan).
+
+### 6.4 İki bölgenin birlikte yorumu
+
+- **Tutarlı ve anlamlı bulgu:** Eğim tabanlı yürüme modeli, gerçek güzergahları düz çizgiden iki
+  bağımsız bölgede de anlamlı olarak daha iyi açıklıyor (+8.1 ve +10.6 puan).
+- **Tutarlı negatif bulgu:** 30 m çözünürlükte WorldCover arazi örtüsü, OSM yollarıyla ölçüldüğünde
+  Tobler'e anlamlı katkı sağlamıyor. Veriden kalibre edilen katsayılar da bunu değiştirmiyor.
+- **Ölçüm sınırı:** Türkiye'de OSM'deki yaya patikası kapsamı, yaya hareketini doğrudan sınamak için
+  yetersiz. Arazi örtüsünün yaya hızına etkisini ölçmek için GPS izi verisi gerekiyor.
+
 **Sonraki adım için öneriler:** GPS izleri (ör. OSM GPS izleri, Wikiloc) ile yaya hareketini
 doğrudan ölçmek, daha fazla yaya patikası olan dağlık bir bölgede (ör. Amanos yüksek kesimleri)
 deneyi tekrarlamak, 10 m çözünürlükte çalışmak.
