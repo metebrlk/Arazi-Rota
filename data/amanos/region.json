@@ -1,0 +1,20 @@
+{
+  "id": "amanos",
+  "name": "Hatay - Amanos (Nur) Dağları, Belen-Güzelyayla",
+  "bbox": [
+    36.08,
+    36.4,
+    36.38,
+    36.72
+  ],
+  "crs": "EPSG:32637",
+  "resolution_m": 30,
+  "notes": "Amanos Dağları'nın yüksek kesimleri (Belen, Güzelyayla/Soğukoluk, Kıcı). Yaya patikası yoğunluğu Antakya'dan yüksek olduğu için araştırma deneyinin ikinci bölgesi. Askeri alanlar kapsam dışı.",
+  "width": 930,
+  "height": 1210,
+  "has_osm": true,
+  "elevation_range": [
+    0.0,
+    1933.0587158203125
+  ]
+}
