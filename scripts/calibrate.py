@@ -97,11 +97,14 @@ def _translation(c0: int, r0: int):
     return Affine.translation(c0, r0)
 
 
-def load_trails(region: Region, ways: dict, min_len: float, max_len: float, tolerance: float):
+def load_trails(region: Region, ways: dict, min_len: float, max_len: float, tolerance: float,
+                highways: set[str] | None = None):
     out = []
     h, w = region.shape
     for f in ways["features"]:
         if f["properties"]["class"] not in (2, 3):
+            continue
+        if highways and f["properties"]["highway"] not in highways:
             continue
         geom = transform_geom("EPSG:4326", region.crs, f["geometry"])
         xy = np.array(geom["coordinates"])
@@ -163,7 +166,10 @@ def main() -> None:
     p.add_argument("--max-length", type=float, default=6000.0)
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--out", type=Path, default=ROOT / "results")
+    p.add_argument("--highway", default="", help="virgülle ayrılmış OSM highway değerleri, ör. path,footway")
+    p.add_argument("--name", default="calibration", help="çıktı dosyalarının adı")
     a = p.parse_args()
+    highways = {h.strip() for h in a.highway.split(",") if h.strip()} or None
 
     lines: list[str] = []
 
@@ -174,7 +180,9 @@ def main() -> None:
     t0 = time.time()
     region = load_region(a.region_dir)
     ways = json.loads((a.region_dir / "osm_ways.geojson").read_text(encoding="utf-8"))
-    feats = load_trails(region, ways, a.min_length, a.max_length, a.tolerance)
+    feats = load_trails(region, ways, a.min_length, a.max_length, a.tolerance, highways)
+    if len(feats) < 40:
+        sys.exit(f"Sadece {len(feats)} uygun patika var, kalibrasyon için en az 40 gerekli.")
     random.Random(a.seed).shuffle(feats)
     half = len(feats) // 2
     train_f, test_f = feats[:half][:a.train], feats[half:][:a.test]
@@ -183,6 +191,7 @@ def main() -> None:
     log(f"# Kalibrasyon: {region.meta.get('name')}")
     log()
     log(f"Uygun patika: {len(feats)}. Eğitim: {len(train)}, test: {len(test)} (ayrık kümeler, seed {a.seed}).")
+    log(f"Patika türleri: {', '.join(sorted(highways)) if highways else 'tümü (track dahil)'}.")
     log(f"Tolerans {a.tolerance:.0f} m, uzunluk {a.min_length:.0f}-{a.max_length:.0f} m. Modeller OSM yollarını görmüyor.")
     log()
     log("## Eğitim (koordinat iniş)")
@@ -235,8 +244,8 @@ def main() -> None:
     log(f"Eğitim skoru (kalibre): %{train_best:.2f}. Süre: {(time.time() - t0) / 60:.1f} dk.")
 
     a.out.mkdir(parents=True, exist_ok=True)
-    (a.out / "calibration.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (a.out / "calibrated_factors.json").write_text(
+    (a.out / f"{a.name}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (a.out / f"{a.name}_factors.json").write_text(
         json.dumps({str(k): v for k, v in factors.items()}, indent=2), encoding="utf-8")
 
 
