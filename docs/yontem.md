@@ -169,6 +169,15 @@ Aynı deney daha dağlık ve yaya patikası olması beklenen bir bölgede tekrar
 - **Ölçüm sınırı:** Türkiye'de OSM'deki yaya patikası kapsamı, yaya hareketini doğrudan sınamak için
   yetersiz. Arazi örtüsünün yaya hızına etkisini ölçmek için GPS izi verisi gerekiyor.
 
+### 6.5 Hız doğrulaması (GPS izleri): yetersiz veri
+
+`scripts/evaluate_speed.py` OSM'ye yüklenmiş herkese açık GPS izlerinden yürüme hızını ölçer
+(Antakya 19.503, Amanos 17.170 nokta). Ancak yürüyüş filtresini (medyan hız 0.5-6.5 km/s) her
+bölgede **sadece bir iz** geçti; eğitim kümesi boş kaldı. Tek izde yönlü Tobler Antakya'da, klasik
+Tobler Amanos'ta daha iyi çıktı. Amanos izi dik yokuşta da ~4 km/s'de kaldığı için yürüyüş değil,
+araç/bisiklet izi olması muhtemel. **Bu deneyden sonuç çıkarılmamalıdır.** Altyapı hazırdır; ekip
+tarafından kaydedilen GPX izleriyle (arayüzdeki GPX yükleme de aynı ölçümü yapar) tekrarlanabilir.
+
 **Sonraki adım için öneriler:** GPS izleri (ör. OSM GPS izleri, Wikiloc) ile yaya hareketini
 doğrudan ölçmek, daha fazla yaya patikası olan dağlık bir bölgede (ör. Amanos yüksek kesimleri)
 deneyi tekrarlamak, 10 m çözünürlükte çalışmak.
