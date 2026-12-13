@@ -7,3 +7,5 @@ data/*
 !data/README.md
 !data/antakya/
 !data/amanos/
+data/*/gps/
+.tools/

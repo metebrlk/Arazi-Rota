@@ -176,6 +176,8 @@ def region_info() -> dict:
         "center": [sum(lons) / 4, sum(lats) / 4],
         "corners": r.corners_lonlat(),
         "layers": [{"id": k, "name": v[0]} for k, v in STATIC_LAYERS.items()],
+        "offline_basemap": (f"/basemap/{r.meta.get('id')}.pmtiles"
+                            if (config.DATA_DIR / "basemap" / f"{r.meta.get('id')}.pmtiles").exists() else None),
         "models": list(MODELS),
         "defaults": Params().model_dump(),
         "legend": {
@@ -357,6 +359,11 @@ def track_compare(req: TrackRequest) -> dict:
     except AnalysisError as exc:
         raise HTTPException(422, str(exc)) from exc
 
+
+# Çevrimdışı altlık (prepare_basemap.py ile hazırlandıysa): PMTiles dosyası, yazı tipleri, semboller.
+# StaticFiles HTTP aralık isteklerini (Range) destekler; PMTiles bunu kullanır.
+if (config.DATA_DIR / "basemap").exists():
+    app.mount("/basemap", StaticFiles(directory=config.DATA_DIR / "basemap"), name="basemap")
 
 # Ön yüzü aynı sunucudan servis et (en sonda olmalı, yoksa /api yollarını ezer)
 if config.FRONTEND_DIR.exists():

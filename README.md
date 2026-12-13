@@ -92,6 +92,24 @@ Bu komut DEM ve arazi örtüsünü de yeniden indirir. Ardından araştırma den
 python scripts/evaluate_models.py data/antakya --samples 200 --out results/antakya
 ```
 
+### Çevrimdışı altlık harita
+
+Sahada internet olmayabilir. Bölgenin sokak/yol/yer adı karolarını tek bir dosyaya indirmek için
+(internet gerekir, bir kez):
+
+```bash
+python scripts/prepare_basemap.py regions/antakya.json regions/amanos.json
+```
+
+Sunucu yeniden başlatılınca "Katman" sekmesinde "Çevrimdışı (yerel PMTiles)" altlığı varsayılan olur.
+
+### GPS izleriyle hız doğrulaması
+
+```bash
+python scripts/fetch_gps_traces.py regions/antakya.json
+python scripts/evaluate_speed.py data/antakya --out results/antakya
+```
+
 ### Yeni bölge
 
 `regions/antakya.json` dosyasını kopyalayıp `bbox` (boylam/enlem) ve `crs` (UTM dilimi) değerlerini

@@ -206,6 +206,13 @@ async function loadRegion() {
     $("usePaths").disabled = true;
     $("usePaths").parentElement.title = "Bu bölge için OSM verisi hazırlanmamış";
   }
+  if (r.offline_basemap) {
+    maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);
+    $("offlineOpt").hidden = false;
+    document.querySelector("input[name=basemap][value=offline]").checked = true;
+    offline = true;  // çevrimiçi altlık zaman aşımı uyarısını kapat
+    map.setStyle(styleFor("offline"));
+  }
   buildLayerPanel();
   buildLegends();
   map.fitBounds([[r.bounds[0], r.bounds[1]], [r.bounds[2], r.bounds[3]]], { padding: 30, duration: 0 });
@@ -614,8 +621,22 @@ function clearView() {
 }
 
 // ------------------------------------------------------------------ altlık
+// Yerel PMTiles altlığı: internet gerektirmez (scripts/prepare_basemap.py ile hazırlanır).
+function offlineStyle(url) {
+  return {
+    version: 8,
+    glyphs: `${location.origin}/basemap/fonts/{fontstack}/{range}.pbf`,
+    sprite: `${location.origin}/basemap/sprites/v4/light`,
+    sources: {
+      protomaps: { type: "vector", url: `pmtiles://${location.origin}${url}`,
+        attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>' },
+    },
+    layers: basemaps.layers("protomaps", basemaps.namedFlavor("light"), { lang: "tr" }),
+  };
+}
+const styleFor = (key) => (key === "offline" ? offlineStyle(state.region.offline_basemap) : BASEMAPS[key]);
 document.querySelectorAll("input[name=basemap]").forEach((r) =>
-  r.addEventListener("change", () => map.setStyle(BASEMAPS[r.value])));
+  r.addEventListener("change", () => map.setStyle(styleFor(r.value))));
 
 // ------------------------------------------------------------------ koordinat arama
 $("search").addEventListener("submit", (e) => {

@@ -203,6 +203,7 @@
       <div id="layerList"></div>
       <h3>Altlık</h3>
       <div class="radio">
+        <label id="offlineOpt" hidden><input type="radio" name="basemap" value="offline"> Çevrimdışı (yerel PMTiles)</label>
         <label><input type="radio" name="basemap" value="liberty" checked> Sokak</label>
         <label><input type="radio" name="basemap" value="positron"> Sade</label>
       </div>
@@ -248,6 +249,8 @@
 
   <script src="vendor/maplibre-gl.js"></script>
   <script src="vendor/mgrs.min.js"></script>
+  <script src="vendor/pmtiles.js"></script>
+  <script src="vendor/basemaps.js"></script>
   <script src="app.js"></script>
   <script src="features.js"></script>
 </body>

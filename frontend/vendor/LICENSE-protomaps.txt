@@ -1,0 +1,2 @@
+pmtiles (https://github.com/protomaps/PMTiles) ve @protomaps/basemaps (https://github.com/protomaps/basemaps)
+BSD-3-Clause lisansı ile dağıtılır. Copyright (c) Protomaps LLC.
