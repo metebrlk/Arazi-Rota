@@ -78,6 +78,8 @@ cd backend && uvicorn app.main:app --reload
 
 Testler: `cd backend && pytest`
 
+Kodu adım adım öğrenmek için: [docs/egitim](docs/egitim/README.md)
+
 ### OSM yol ve patikalarını eklemek
 
 Repodaki Antakya verisinde OSM katmanı boştur. Eklemek için (internet gerekir, ~1 dk):
