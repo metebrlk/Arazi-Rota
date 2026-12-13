@@ -91,3 +91,56 @@ STATIC_LAYERS = {
     "landcover": ("Arazi örtüsü", landcover_layer),
     "paths": ("Yol ve patikalar (OSM)", paths_layer),
 }
+
+
+def probability_layer(prob: np.ndarray) -> np.ndarray:
+    """Olasılık yoğunluğu: logaritmik ölçek, en yoğun %99'luk dilim renklendirilir."""
+    p = prob.copy()
+    pos = p > 0
+    rgba = np.zeros((*p.shape, 4), np.uint8)
+    if not pos.any():
+        return rgba
+    lo, hi = np.percentile(np.log10(p[pos]), [5, 99.9])
+    t = np.clip((np.log10(np.where(pos, p, 1e-30)) - lo) / max(hi - lo, 1e-9), 0, 1)
+    # mor -> kırmızı -> sarı
+    stops = np.array([[68, 1, 84], [190, 30, 45], [253, 231, 37]], float)
+    seg = np.where(t < 0.5, 0, 1)
+    f = np.where(t < 0.5, t * 2, (t - 0.5) * 2)[..., None]
+    rgb = stops[seg] * (1 - f) + stops[seg + 1] * f
+    rgba[..., :3] = rgb.astype(np.uint8)
+    alpha = (200 * t ** 1.3).astype(np.uint8)
+    rgba[..., 3] = np.where(pos & (t > 0.12), alpha, 0)
+    return rgba
+
+
+SECTOR_COLORS = ["#e41a1c", "#377eb8", "#4daf4a", "#984ea3", "#ff7f00",
+                 "#a65628", "#f781bf", "#17becf", "#bcbd22", "#666666"]
+
+
+def sectors_layer(labels: np.ndarray, order: list[int]) -> np.ndarray:
+    """Sektör sınırları ve hafif dolgu. order: sektör id'leri öncelik sırasıyla."""
+    from scipy import ndimage
+
+    rgba = np.zeros((*labels.shape, 4), np.uint8)
+    for rank, sid in enumerate(order):
+        m = labels == sid
+        color = _hex(SECTOR_COLORS[rank % len(SECTOR_COLORS)])
+        rgba[m, :3] = color
+        rgba[m, 3] = 55
+        edge = m & ~ndimage.binary_erosion(m)
+        rgba[edge, :3] = color
+        rgba[edge, 3] = 255
+    return rgba
+
+
+def hlz_layer(mask: np.ndarray) -> np.ndarray:
+    rgba = np.zeros((*mask.shape, 4), np.uint8)
+    rgba[mask] = (0, 170, 80, 200)
+    return rgba
+
+
+def coverage_layer(target: np.ndarray, covered: np.ndarray) -> np.ndarray:
+    rgba = np.zeros((*target.shape, 4), np.uint8)
+    rgba[target & ~covered] = (230, 60, 60, 110)   # görülmeyen
+    rgba[covered] = (0, 160, 255, 140)             # görülen
+    return rgba

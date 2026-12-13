@@ -173,7 +173,49 @@ Aynı deney daha dağlık ve yaya patikası olması beklenen bir bölgede tekrar
 doğrudan ölçmek, daha fazla yaya patikası olan dağlık bir bölgede (ör. Amanos yüksek kesimleri)
 deneyi tekrarlamak, 10 m çözünürlükte çalışmak.
 
-## 7. Bilinen sınırlamalar
+## 7. Saha planlama özellikleri
+
+### 7.1 Kayıp kişi olasılık haritası
+
+ISRID (International Search & Rescue Incident Database) kişi türüne göre son görülme noktasına (IPP)
+uzaklık yüzdeliklerini verir. Kullanılan değerler (km, %25 / %50 / %75 / %95):
+
+| Profil | Değerler | Kaynak |
+|---|---|---|
+| Yürüyüşçü, ılıman, dağlık | 1.0 / 2.9 / 5.1 / 12.0 | Koester, ICAR 2025, ISRID 2.0 |
+| Demans, ılıman, dağlık | 0.16 / 0.97 / 2.57 / 11.27 | Koester, ICAR 2025, ISRID 2.0 (milden çevrildi) |
+
+Dört yüzdeliğe en küçük kareler ile log-normal dağılım uydurulur (`ln q = μ + σ·z`). Piksel olasılığı,
+mesafe yoğunluğunun halka çevresine bölünmesiyle bulunur: `p(d) ∝ f(d) / (2πd)`.
+
+*Arazi modu* bu projenin önerisidir: `d` olarak kuş uçuşu mesafe yerine `yürüme süresi × 5.04 km/s`
+kullanılır. Böylece aynı mesafedeki dik yamaç, düz vadiden daha düşük olasılık alır. Bu yaklaşım
+ISRID verisiyle **doğrulanmamıştır**, çünkü Türkiye için olay veritabanı yoktur.
+
+Sektörler: olasılık kütlesinin %95'ini içeren pikseller, olasılığa göre örneklenip k-ortalamalar ile
+bölünür. Sektörler birim alan olasılığına göre önceliklendirilir (aynı arama eforuyla en çok olasılık).
+
+### 7.2 Çoklu gözcü yerleşimi
+
+Hedef alanı en iyi gören k noktanın seçimi maksimum kapsama problemidir (NP-zor). Adaylar,
+~300 m pencerede yerel yükseklik maksimumu olan tepelerdir (en fazla 60). Her aday için görüş alanı
+hesaplanır, ardından her adımda görülmeyen alanı en çok artıran aday seçilir. Açgözlü algoritma
+optimumun en az `1 − 1/e ≈ %63`'ünü garanti eder (Nemhauser, Wolsey ve Fisher, 1978).
+
+### 7.3 Helikopter iniş alanı
+
+Ölçütler: eğim ≤ 7° (ayarlanabilir), açık zemin (çayır, tarım, çıplak), `boyut × boyut` piksellik kare
+sığmalı (morfolojik aşındırma), orman/yapı/su çevresinde engel payı (genişletme). Bağlı bileşenler
+alan ve ortalama eğime göre, yürüme noktası verilirse yürüme süresine göre sıralanır.
+
+### 7.4 GPS izi karşılaştırması
+
+Yüklenen iz, grafın kenar ağırlıklarıyla **izin kendi güzergahı boyunca** yürütülür (en kısa yol
+değil). Böylece "model bu izi ne kadar sürede yürüneceğini tahmin ediyor" sorusu cevaplanır ve
+zaman damgalı izlerde `gerçek süre / model süresi` oranı çıkar. Bu, modelin doğrudan hız
+doğrulamasına temel oluşturur.
+
+## 8. Bilinen sınırlamalar
 
 1. **GLO-30 bir yüzey modelidir (DSM).** Bina ve ağaç tepelerini içerir. Kentte binalar "tepe",
    ormanda ağaçlar yükseklik farkı olarak görünür, bu da eğimi şişirebilir.
@@ -191,3 +233,7 @@ deneyi tekrarlamak, 10 m çözünürlükte çalışmak.
 - Copernicus DEM, ESA. https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model
 - Zanaga, D. ve diğ. (2022). *ESA WorldCover 10 m 2021 v200.* https://doi.org/10.5281/zenodo.7254221
 - Koester, R. J. (2008). *Lost Person Behavior.* dbS Productions.
+- Koester, R. J. (2025). *Lost Person Behavior update* (ICAR 2025 sunumu).
+  https://www.alpine-rescue.org/system/production/article/documents/file/005/312/a4507c99bbf7f6ade0b44cd1068b2354b42ae1dd3748ad1612445944f372f92c/20251009-1130-ICAR_2025_LPB_Koester.pdf
+- Nemhauser, G. L., Wolsey, L. A., Fisher, M. L. (1978). An analysis of approximations for maximizing
+  submodular set functions. *Mathematical Programming*, 14, 265-294.

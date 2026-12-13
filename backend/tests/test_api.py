@@ -88,3 +88,38 @@ def test_reachability(client, center):
 def test_viewshed(client, center):
     r = client.post("/api/viewshed", json={"point": list(center), "radius_m": 2000})
     assert r.status_code == 200 and r.json()["stats"]["visible_km2"] > 0
+
+
+def test_lpb_profiles(client):
+    r = client.get("/api/lpb/profiles").json()
+    assert "yuruyucu" in r and len(r["yuruyucu"]["quantiles_km"]) == 4
+
+
+def test_probability_endpoint(client, center):
+    r = client.post("/api/probability", json={"point": list(center), "sectors": 3, "mode": "mesafe"})
+    assert r.status_code == 200
+    d = r.json()
+    assert d["sectors"] and "mgrs" in d["sectors"][0] and d["image"]["url"].startswith("data:image/png")
+    bad = client.post("/api/probability", json={"point": list(center), "quantiles_km": [3, 2, 1, 0.5]})
+    assert bad.status_code == 422
+
+
+def test_hlz_endpoint(client, center):
+    r = client.post("/api/hlz", json={"center": list(center), "radius_m": 3000, "from_point": list(center)})
+    assert r.status_code == 200
+    assert "suitable_km2" in r.json()["stats"]
+
+
+def test_coverage_endpoint(client, center):
+    r = client.post("/api/coverage", json={"point": list(center), "target_radius_m": 1500, "k": 2,
+                                           "radius_m": 3000})
+    assert r.status_code == 200
+    assert 0 < r.json()["stats"]["covered_percent"] <= 100
+
+
+def test_track_endpoint(client, center):
+    lon, lat = center
+    r = client.post("/api/track/compare", json={
+        "track": [[lon - 0.01, lat], [lon, lat + 0.005], [lon + 0.01, lat]],
+        "route_points": [[lon - 0.01, lat], [lon + 0.01, lat]]})
+    assert r.status_code == 200 and "deviation" in r.json()

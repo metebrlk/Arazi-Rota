@@ -30,6 +30,24 @@ Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 3
 - Gözcü, bina, drone (50 / 120 m) yüksekliği seçenekleri, hedef yüksekliği, 15 km'ye kadar yarıçap
 - Dünya eğriliği ve atmosferik kırılma düzeltmesi. Telsiz röle ve drone konumu planlamak için.
 
+**Kayıp kişi olasılığı ve arama sektörleri**
+- Son görülme noktasından ISRID yüzdelik mesafelerine (yürüyüşçü, demans hastası ya da özel) log-normal
+  dağılım uydurulur, her piksele olasılık verilir
+- *Arazi* modunda kuş uçuşu mesafe yerine yürüme süresinden türetilen eşdeğer mesafe kullanılır
+- Olasılığın %95'i öncelik sıralı N sektöre bölünür (POA ve birim alan olasılığı ile)
+
+**Çoklu gözcü / telsiz röle yerleşimi**
+- Bir yürüme alanını ya da daireyi en iyi gören N tepeyi açgözlü maksimum kapsama algoritmasıyla seçer
+- Her gözcünün kattığı alan ve toplam kapsama yüzdesi, görülmeyen "kör" alanlar haritada
+
+**Helikopter iniş alanı (HLZ) adayları**
+- Eğim, açık zemin, asgari boyut ve orman/yapıdan uzaklık ölçütleriyle aday alanlar
+- Seçili noktadan her adaya yürüme süresi ve buna göre sıralama
+
+**Saha kullanımı**
+- Yazdırılabilir görev kartı: harita, profil, noktaların MGRS'i, bacak süreleri, iniş alanları, sektörler
+- GPX izi yükleme: gerçek süre ile model tahmini, plan rotasından sapma
+
 **Harita ve koordinat**
 - Gölgeli kabartma, eğim sınıfları, arazi örtüsü ve OSM yol katmanları (saydamlık ayarlı)
 - Koordinat arama: ondalık derece, DMS (Türkçe K/G/D/B dahil) ve MGRS
@@ -88,10 +106,14 @@ backend/app/
   graph.py       ızgarayı 16 yönlü, yönlü grafa çevirme + Dijkstra (scipy)
   routing.py     ara noktalı rota ve istatistikler
   analysis.py    ulaşılabilirlik ve görüş alanı
+  lpb.py         kayıp kişi olasılık haritası ve arama sektörleri
+  coverage.py    çoklu gözcü yerleşimi (maksimum kapsama)
+  hlz.py         helikopter iniş alanı adayları
+  track.py       GPS izi analizi ve plan karşılaştırması
   layers.py      raster katmanları PNG'ye çevirme
   coords.py      DD / DMS / MGRS ayrıştırma ve biçimleme
   main.py        FastAPI uç noktaları
-frontend/        MapLibre GL tabanlı arayüz (derleme adımı yok)
+frontend/        MapLibre GL tabanlı arayüz (derleme adımı yok): app.js çekirdek, features.js saha özellikleri
 scripts/         veri hazırlama, yapay test bölgesi, model değerlendirme
 regions/         bölge tanımları
 data/antakya/    hazırlanmış pilot bölge verisi

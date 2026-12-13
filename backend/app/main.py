@@ -10,11 +10,16 @@ from pydantic import BaseModel, Field
 
 from . import config
 from .analysis import AnalysisError, reachability, viewshed
+from .coverage import place_observers
+from .hlz import HLZParams, find_hlz
+from .lpb import PROFILES, probability_map, sectors
+from .track import compare_track
 from .coords import describe, parse
 from .costmodel import MODELS, CostParams
 from .gpx import route_to_gpx
 from .graph import GraphCache
-from .layers import (SLOPE_CLASSES, STATIC_LAYERS, reachability_layer, to_png,
+from .layers import (SECTOR_COLORS, SLOPE_CLASSES, STATIC_LAYERS, coverage_layer, hlz_layer,
+                     probability_layer, reachability_layer, sectors_layer, to_png,
                      viewshed_layer)
 from .region import LANDCOVER, PATH_NAMES, Region, load_region, slope_degrees
 from .routing import Route, RouteError, find_route, route_overlap
@@ -80,6 +85,45 @@ class ViewshedRequest(BaseModel):
     observer_h: float = Field(1.7, ge=0, le=500)
     target_h: float = Field(1.7, ge=0, le=100)
     radius_m: float = Field(5000, ge=200, le=15000)
+
+
+class ProbabilityRequest(BaseModel):
+    point: LonLat
+    profile: str = "yuruyucu"
+    quantiles_km: list[float] | None = Field(None, description="Özel profil: %25, %50, %75, %95 (km)")
+    mode: str = Field("arazi", pattern="^(arazi|mesafe)$")
+    sectors: int = Field(6, ge=1, le=10)
+    params: Params = Params()
+
+
+class HLZRequest(BaseModel):
+    max_slope_deg: float = Field(7, ge=1, le=15)
+    size: int = Field(2, ge=1, le=5)
+    obstacle_buffer: int = Field(1, ge=0, le=3)
+    center: LonLat | None = None
+    radius_m: float | None = Field(None, ge=500, le=30000)
+    from_point: LonLat | None = Field(None, description="Ekibin bulunduğu nokta: her alana yürüme süresi")
+    limit: int = Field(30, ge=1, le=200)
+    params: Params = Params()
+
+
+class CoverageRequest(BaseModel):
+    point: LonLat
+    minutes: float | None = Field(None, gt=0, le=600, description="Hedef: bu noktadan X dk yürüme alanı")
+    target_radius_m: float = Field(3000, ge=200, le=15000, description="minutes yoksa daire yarıçapı")
+    k: int = Field(3, ge=1, le=10)
+    observer_h: float = Field(10, ge=0, le=500)
+    target_h: float = Field(1.7, ge=0, le=100)
+    radius_m: float = Field(6000, ge=500, le=15000)
+    fixed: list[LonLat] = []
+    params: Params = Params()
+
+
+class TrackRequest(BaseModel):
+    track: list[LonLat] = Field(min_length=2, max_length=50000)
+    times: list[float | None] | None = Field(None, description="Unix saniye, track ile aynı uzunlukta")
+    route_points: list[LonLat] | None = Field(None, description="Karşılaştırılacak plan rotasının noktaları")
+    params: Params = Params()
 
 
 # ---------------------------------------------------------------- yardımcılar
@@ -221,6 +265,97 @@ def view(req: ViewshedRequest) -> dict:
     except AnalysisError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"image": _image(viewshed_layer(visible)), "stats": stats}
+
+
+@app.get("/api/lpb/profiles")
+def lpb_profiles() -> dict:
+    return {k: v for k, v in PROFILES.items()}
+
+
+@app.post("/api/probability")
+def probability(req: ProbabilityRequest) -> dict:
+    s = state()
+    q = req.quantiles_km
+    if q is None:
+        if req.profile not in PROFILES:
+            raise HTTPException(400, f"profil şunlardan biri olmalı: {', '.join(PROFILES)}")
+        q = PROFILES[req.profile]["quantiles_km"]
+    try:
+        graph = s.graphs.get(req.params.cost()) if req.mode == "arazi" else None
+        prob, stats = probability_map(s.region, graph, req.point, q, req.mode)
+        labels, secs = sectors(s.region, prob, req.sectors)
+    except AnalysisError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    for rank, sec in enumerate(secs):
+        sec["color"] = SECTOR_COLORS[rank % len(SECTOR_COLORS)]
+        sec |= describe(sec["lat"], sec["lon"])
+    return {
+        "image": _image(probability_layer(prob)),
+        "sectors_image": _image(sectors_layer(labels, [x["id"] for x in secs])),
+        "sectors": secs, "stats": stats | {"quantiles_km": q},
+    }
+
+
+@app.post("/api/hlz")
+def hlz(req: HLZRequest) -> dict:
+    s = state()
+    mask, cands = find_hlz(s.region, HLZParams(req.max_slope_deg, req.size, req.obstacle_buffer, req.limit),
+                           req.center, req.radius_m)
+    if req.from_point and cands:
+        g = s.graphs.get(req.params.cost())
+        r0, c0 = s.region.lonlat_to_rowcol(*req.from_point)
+        if s.region.contains(r0, c0):
+            times = g.travel_times(g.node(r0, c0))
+            for c in cands:
+                r, cc = s.region.lonlat_to_rowcol(c["lon"], c["lat"])
+                t = times[g.node(r, cc)]
+                c["walk_min"] = round(float(t) / 60, 1) if np.isfinite(t) else None
+            cands.sort(key=lambda c: (c["walk_min"] is None, c["walk_min"] or 0))
+            for i, c in enumerate(cands, 1):
+                c["rank"] = i
+    for c in cands:
+        c["landcover_name"] = LANDCOVER.get(c["landcover"], ("?",))[0]
+        c["mgrs"] = describe(c["lat"], c["lon"])["mgrs"]
+    km2 = float(mask.sum()) * s.region.cell_size ** 2 / 1e6
+    return {"image": _image(hlz_layer(mask)), "candidates": cands,
+            "stats": {"suitable_km2": round(km2, 2), "count": len(cands)}}
+
+
+@app.post("/api/coverage")
+def coverage(req: CoverageRequest) -> dict:
+    s = state()
+    r0, c0 = s.region.lonlat_to_rowcol(*req.point)
+    if not s.region.contains(r0, c0):
+        raise HTTPException(422, "nokta pilot bölgenin dışında")
+    if req.minutes:
+        try:
+            t_min, _, _ = reachability(s.region, s.graphs.get(req.params.cost()), req.point, req.minutes)
+        except AnalysisError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        target = np.isfinite(t_min)
+    else:
+        h, w = s.region.shape
+        yy, xx = np.ogrid[:h, :w]
+        target = (yy - r0) ** 2 + (xx - c0) ** 2 <= (req.target_radius_m / s.region.cell_size) ** 2
+        target &= s.region.landcover != 80
+    try:
+        covered, chosen, summary = place_observers(
+            s.region, target, req.k, req.observer_h, req.target_h, req.radius_m, fixed=req.fixed)
+    except AnalysisError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    for c in chosen:
+        c["mgrs"] = describe(c["lat"], c["lon"])["mgrs"]
+    return {"image": _image(coverage_layer(target, covered)), "observers": chosen, "stats": summary}
+
+
+@app.post("/api/track/compare")
+def track_compare(req: TrackRequest) -> dict:
+    s = state()
+    planned = _route(req.route_points, req.params.cost()) if req.route_points else None
+    try:
+        return compare_track(s.region, req.track, req.times, planned, s.graphs.get(req.params.cost()))
+    except AnalysisError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 # Ön yüzü aynı sunucudan servis et (en sonda olmalı, yoksa /api yollarını ezer)

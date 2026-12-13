@@ -101,6 +101,7 @@ const map = new maplibregl.Map({
   center: [36.16, 36.2],
   zoom: 11,
   attributionControl: { compact: true },
+  canvasContextAttributes: { preserveDrawingBuffer: true },  // görev kartı için harita görüntüsü
 });
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
@@ -152,6 +153,7 @@ function addOverlays() {
   addImage("view-img", state.view.result?.image.url ?? blank, 1, !!state.view.result);
 
   const c = state.region.corners;
+  addFeatureOverlays();
   map.addSource("region-outline", {
     type: "geojson",
     data: { type: "Feature", geometry: { type: "Polygon", coordinates: [[...c, c[0]]] } },
@@ -265,6 +267,7 @@ function handlePoint(lngLat, { shift = false } = {}) {
   if (state.tab === "route" || state.tab === "layers") addWaypoint(p, shift);
   else if (state.tab === "reach") setReachPoint(p);
   else if (state.tab === "view") setViewPoint(p);
+  else if (state.tab === "lz") setLzPoint(p);
 }
 map.on("click", (e) => handlePoint([e.lngLat.lng, e.lngLat.lat], { shift: e.originalEvent.shiftKey }));
 
@@ -330,7 +333,7 @@ function renderWaypoints() {
 async function updateRoute() {
   const id = ++state.requestId;
   const ready = state.waypoints.length >= 2;
-  ["gpxBtn", "geojsonBtn", "shareBtn"].forEach((b) => ($(b).disabled = !ready));
+  ["gpxBtn", "geojsonBtn", "shareBtn", "sheetBtn"].forEach((b) => ($(b).disabled = !ready));
   if (!ready) {
     state.routes = {};
     refreshRoutes();
@@ -517,6 +520,7 @@ window.addEventListener("resize", () => drawProfile());
 // ------------------------------------------------------------------ ARAMA ALANI
 function setReachPoint(p) {
   state.reach.point = p;
+  $("probBtn").disabled = false;
   state.reach.marker?.remove();
   state.reach.marker = makeMarker("#7f0000").setLngLat(p).addTo(map);
   state.reach.marker.on("dragend", () => {
@@ -567,6 +571,7 @@ function clearReach() {
 // ------------------------------------------------------------------ GÖRÜŞ ALANI
 function setViewPoint(p) {
   state.view.point = p;
+  $("covBtn").disabled = false;
   state.view.marker?.remove();
   state.view.marker = makeMarker("#0077b6").setLngLat(p).addTo(map);
   state.view.marker.on("dragend", () => {
@@ -675,7 +680,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") e.target.blur();
     return;
   }
-  const tabs = { 1: "route", 2: "reach", 3: "view", 4: "layers" };
+  const tabs = { 1: "route", 2: "reach", 3: "view", 4: "lz", 5: "layers" };
   if (tabs[e.key]) setTab(tabs[e.key]);
   else if (e.key === "/") { e.preventDefault(); $("searchInput").focus(); }
   else if (e.key === "?") $("help").showModal();
@@ -683,7 +688,8 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (state.waypoints.length) removeWaypoint(state.waypoints.length - 1);
   } else if (e.key === "Escape") {
-    ({ route: clearRoute, reach: clearReach, view: clearView }[state.tab] ?? (() => {}))();
+    ({ route: clearRoute, reach: () => { clearReach(); clearProb(); }, view: () => { clearView(); clearCov(); },
+       lz: clearLz }[state.tab] ?? (() => {}))();
   } else if (e.key.toLowerCase() === "h") toggleLayer("hillshade");
   else if (e.key.toLowerCase() === "e") toggleLayer("slope");
   else if (e.key.toLowerCase() === "o") toggleLayer("landcover");
