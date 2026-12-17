@@ -80,9 +80,44 @@ def osm_water(region: Region) -> dict | None:
             if lines["bridge"]:
                 bridges = rasterize(((g, 1) for g in lines["bridge"]), out_shape=region.shape,
                                     transform=region.transform, all_touched=True).astype(bool)
-            out = {"rivers": rivers, "bridges": bridges, "barriers": barriers}
+            # Akış yönünde (OSM çizgileri akış yönünde çizilir) tekdüze azalan oyma profili
+            carve = []
+            for k, depth in (("stream", 5.0), ("river", 15.0)):
+                for g in lines[k]:
+                    carve.append((_densify(region, g["coordinates"]), depth))
+            out = {"rivers": rivers, "bridges": bridges, "barriers": barriers, "carve": carve}
     object.__setattr__(region, "_osm_water", out)
     return out
+
+
+def _densify(region: Region, coords) -> np.ndarray:
+    """UTM çizgisini yarım hücre aralıkla örnekleyip (satır, sütun) dizisine çevirir."""
+    pts = []
+    step = region.cell_size / 2
+    for (x0, y0), (x1, y1) in zip(coords, coords[1:]):
+        n = max(1, int(np.hypot(x1 - x0, y1 - y0) / step))
+        t = np.arange(n) / n
+        pts.append(np.column_stack([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]))
+    pts.append(np.array([coords[-1]]))
+    xy = np.vstack(pts)
+    inv = ~region.transform
+    cols, rows = inv * (xy[:, 0], xy[:, 1])
+    rc = np.column_stack([np.floor(rows), np.floor(cols)]).astype(int)
+    keep = np.r_[True, np.any(np.diff(rc, axis=0) != 0, axis=1)]
+    return rc[keep]
+
+
+def _carve(elev: np.ndarray, carve: list) -> None:
+    """OSM akarsu eksenini, akış yönünde hiç yükselmeyecek şekilde DEM'e oyar."""
+    h, w = elev.shape
+    for rc, depth in carve:
+        ok = (rc[:, 0] >= 0) & (rc[:, 0] < h) & (rc[:, 1] >= 0) & (rc[:, 1] < w)
+        rc = rc[ok]
+        if len(rc) < 2:
+            continue
+        z = elev[rc[:, 0], rc[:, 1]] - depth
+        z = np.minimum.accumulate(z - np.arange(len(z)) * 1e-3)
+        elev[rc[:, 0], rc[:, 1]] = np.minimum(elev[rc[:, 0], rc[:, 1]], z)
 
 
 # ------------------------------------------------------------------ akış ağı
@@ -101,9 +136,8 @@ def hydrology(region: Region) -> Hydro:
     elev[~np.isfinite(elev)] = -1e6           # veri yok = dışarı akış
     elev[region.landcover == 80] -= 10.0      # su hücrelerini yatağa yak
     osm = osm_water(region)
-    if osm is not None:                       # OSM akarsu eksenleri varsa onları da yak
-        elev[osm["rivers"] == 2] -= 15.0
-        elev[osm["rivers"] == 1] -= 5.0
+    if osm is not None:                       # OSM akarsu eksenleri varsa akış yönünde oy
+        _carve(elev, osm["carve"])
     h, w = elev.shape
     n = h * w
     z = elev.ravel().tolist()
@@ -111,9 +145,18 @@ def hydrology(region: Region) -> Hydro:
     recv = [-1] * n
     order = []
     heap = []
+    # Akarsunun bölgeye GİRDİĞİ kenar hücreleri çıkış sayılmaz (yoksa kolun suyu geri "çıkar")
+    inflow = set()
+    if osm is not None:
+        for rc, _ in osm["carve"]:
+            for r, c in rc[:4]:
+                if 0 <= r < h and 0 <= c < w:
+                    for dr in (-1, 0, 1):
+                        for dc in (-1, 0, 1):
+                            inflow.add((r + dr) * w + (c + dc))
     for i in range(n):
         r, c = divmod(i, w)
-        if r == 0 or c == 0 or r == h - 1 or c == w - 1:
+        if (r == 0 or c == 0 or r == h - 1 or c == w - 1) and i not in inflow:
             heap.append((z[i], i))
             visited[i] = 1
     heapq.heapify(heap)
@@ -145,6 +188,9 @@ def hydrology(region: Region) -> Hydro:
     channel = (area >= CHANNEL_KM2) | (region.landcover == 80)
     if osm is not None:
         channel |= osm["rivers"] > 0
+    from .coast import sea_mask
+
+    channel &= ~sea_mask(region)              # deniz akarsu değildir
     hydro = Hydro(np.array(recv, dtype=np.int64), area, channel)
     object.__setattr__(region, "_hydro", hydro)
     return hydro
@@ -173,6 +219,7 @@ def snap_to_channel(region: Region, hydro: Hydro, lonlat, max_m: float = 400.0) 
 # ------------------------------------------------------------------ akış yolu
 @dataclass
 class RiverPath:
+    """Akış ekseni. ends_at_sea: yol denizde mi bitiyor (yoksa bölge sınırında)."""
     nodes: np.ndarray        # düz indeksler, düşme noktasından aşağı
     s: np.ndarray            # kümülatif mesafe (m), hücre merkezleri
     slope: np.ndarray        # yerel eğim (oran)
@@ -182,12 +229,17 @@ class RiverPath:
 
 
 def downstream_path(region: Region, hydro: Hydro, start: int, max_cells: int = 20000) -> RiverPath:
+    from .coast import sea_mask
+
+    sea = sea_mask(region).ravel()
     nodes = [start]
     while len(nodes) < max_cells:
         nxt = int(hydro.receiver[nodes[-1]])
         if nxt < 0:
             break
         nodes.append(nxt)
+        if sea[nxt]:          # denize ulaştı: akarsu yolu biter (sonrası kıyı modülünün işi)
+            break
     nodes = np.array(nodes)
     h, w = region.shape
     rows, cols = np.divmod(nodes, w)
@@ -278,8 +330,9 @@ class DriftParams:
 
 def flood_scale(q: float) -> float:
     """Debi arttıkça takılma azalır (engeller su altında kalır, akış güçlenir). Kaba kural:
-    10 m³/s'de 1, 150 m³/s'de ~0.5, çok düşük debide en fazla 1.3."""
-    return float(np.clip((10.0 / max(q, 0.05)) ** 0.25, 0.5, 1.3))
+    10 m³/s'de 1, 150 m³/s'de ~0.26, çok düşük debide en fazla 1.3. (İlk sürümde üs 0.25 idi;
+    Turunçlu vakasında taşkında cesedin denize ulaşmasını açıklayamadığı için güçlendirildi.)"""
+    return float(np.clip((10.0 / max(q, 0.05)) ** 0.5, 0.15, 1.3))
 
 
 def _hazard_cum(path: RiverPath, base_per_km: float, key: str, slow: np.ndarray, scale: float) -> np.ndarray:
@@ -309,11 +362,14 @@ def simulate(path: RiverPath, p: DriftParams) -> dict:
 
     surface_frac = rng.uniform(0.8, 1.05, N)
     bottom_frac = rng.uniform(0.05, 0.3, N)
+    # Dipteki ceset, akıntı bir eşik hızı aşmadıkça yerinden oynamaz (sediment taşınımındaki
+    # "harekete geçme eşiği" fikri). Eşik kaba aralık: 0.4-0.9 m/s.
+    v_crit = rng.uniform(0.4, 0.9, N)
     if p.floating:
         resurface_h = np.full(N, np.inf)
         sink_h = np.full(N, np.inf)
     else:
-        sink_h = rng.uniform(0.0, 0.17, N)            # ilk ~10 dakikada batar
+        sink_h = rng.uniform(0.0, 0.05, N)            # boğulmada beden genelde ilk birkaç dakikada batar
         add = rng.uniform(60, 150, N)                 # yüzeye çıkış için derece-gün (kaba)
         resurface_h = np.where(p.water_temp_c >= 4, add / max(p.water_temp_c, 0.1) * 24, np.inf)
 
@@ -341,7 +397,8 @@ def simulate(path: RiverPath, p: DriftParams) -> dict:
         moving = ~stuck & (pos < L)
         idx = np.minimum(np.searchsorted(path.s, pos), len(path.s) - 1)
         v = q[day] ** 0.2 * base_s[idx] * mult
-        v = np.clip(v, 0.05, 4.0) * np.where(submerged, bottom_frac, surface_frac)
+        v = np.clip(v, 0.05, 4.0)
+        v = np.where(submerged, bottom_frac * np.maximum(v - v_crit, 0.0), surface_frac * v)
         v *= rng.lognormal(0, 0.2, N)
         new = np.where(moving, pos + v * dt, pos)
         new = np.minimum(new, L)
@@ -412,3 +469,15 @@ def summarize(path: RiverPath, sim: dict, top: int = 5) -> list[dict]:
             "points": points,
         })
     return out
+
+
+def concat_paths(a: RiverPath, b: RiverPath) -> RiverPath:
+    """İki bölgenin akış yollarını uç uca ekler (ör. Antakya çıkışı -> Samandağ'da denize).
+
+    Düğüm indeksleri farklı ızgaralara ait olduğu için birleşik yolda yalnız mesafe, eğim, konum
+    ve takılma noktaları anlamlıdır."""
+    gap = float(np.hypot(*(a.lonlat[-1] - b.lonlat[0]) * [90000, 111000]))   # yaklaşık metre
+    s = np.concatenate([a.s, a.s[-1] + gap + b.s])
+    snags = list(a.snags) + [dict(sn, i=sn["i"] + len(a.s)) for sn in b.snags]
+    return RiverPath(np.concatenate([a.nodes, b.nodes]), s, np.concatenate([a.slope, b.slope]),
+                     np.concatenate([a.area_km2, b.area_km2]), np.vstack([a.lonlat, b.lonlat]), snags)

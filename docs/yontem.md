@@ -271,11 +271,64 @@ seri sayesinde 3 gün içindeki debi artışı hıza yansır. GloFAS ~5 km çöz
 yağışından rasyonel yöntemle (Q = 0.278·C·i·A, C = 0.3) kabaca tahmin edilir. Su sıcaklığı, son 7 günün
 hava sıcaklığından kaba bir kuralla önerilir. Her değer elle değiştirilebilir.
 
+**Dipte harekete geçme eşiği.** Batmış ceset, akıntı hızı parçacığa özgü bir eşiği (0.4-0.9 m/s)
+aşmadıkça yerinden oynamaz; aşınca aşan kısmın %5-30'u hızla ilerler. Takılma tehlikesi debiyle
+(10/Q)^0.5 oranında azalır (0.15-1.3 arası). Bu iki kural ilk sürümde yoktu; kamuya açık iki vakada
+model gerçekle çeliştiği için eklendi (bkz. 7.9).
+
+**OSM su yapıları.** `scripts/fetch_water_features.py` ile indirilen OSM akarsu eksenleri, akış yönünde
+hiç yükselmeyecek şekilde DEM'e oyulur (akarsu 15 m, dere 5 m); böylece kentteki köprü ve bina
+gürültüsü akışı saptıramaz. Akarsunun bölgeye girdiği kenar hücreleri çıkış sayılmaz. OSM köprü
+çizgileri, yol rasterinden yapılan köprü sezgisinin yerine geçer. Baraj (takılma olasılığı %90-95),
+savak/regülatör (%40-60) ve çağlayanlar takılma noktası olarak eklenir. Akış yolu denize ulaşınca biter.
+
 **Sınırlar.** Derinlik (batimetri), dip malzemesi ve gerçek kesit yoktur; baraj, regülatör ve savaklar
 bilinmez; kollardan gelen ek debi ihmal edilir; takılma olasılıkları, dip hızı oranı ve derece-gün
 aralığı literatürden esinlenen kaba değerlerdir ve kalibre edilmemiştir. Bölgede deniz kıyısı yoktur,
 kıyı akıntısı (Copernicus Marine) ve rüzgâr sürüklenmesi (leeway) bu yüzden uygulanmadı. Çıktı bir
 "öncelikli arama koridoru"dur; sahada uzman (AFAD, DSİ, dalgıç ekipler) yargısının yerini tutmaz.
+
+### 7.7 Denizde sürüklenme (kıyı modülü)
+
+Samandağ bölgesi (`regions/samandag.json`) Asi ağzını ve açığındaki denizi kapsar. Deniz, yüksekliği
+~0 olan ve bölge kenarına bağlı büyük su kütlesidir. Nesnenin hızı iki bileşenin toplamıdır:
+yüzey akıntısı ve leeway (rüzgârın suyun üstünde kalan kısma etkisi). Suda kişi için leeway rüzgâr
+yönünde rüzgâr hızının %0.5-1.5'i, rüzgâra dik ±%0-0.5'idir (Allen ve Plourde 1999; Breivik vd. 2011
+tablolarındaki kişi sınıfına yakın kaba aralık). Akıntı (Meteo-France SMOC) ve 10 m rüzgâr Open-Meteo'dan
+saatlik seri olarak alınır, bölge içinde sabit kabul edilir. 1000 parçacık 10 dakikalık adımlarla
+ilerler; her parçacığın akıntı hız (±%30) ve yön (±20°) hatası ve yatay difüzyonu (K = 10 m²/s) vardır.
+Karaya değen parçacık kıyıya vurmuş sayılır. Batmış ceset yüzeye çıkana kadar yerinde kabul edilir.
+
+Sınırlar: tek nokta verisi; kıyıya yakın akıntı, dalga, gelgit ve dip akıntısı yok; İskenderun körfezi
+için ayrı bölge hazırlanmadı.
+
+### 7.8 Deprem hasar verisi (Copernicus EMS EMSR648)
+
+Antakya için Copernicus EMS'in 6 Şubat 2023 depremi aktivasyonundaki AOI11 Antakya hasar
+derecelendirme ürünü (Monit01 r1 v2) kullanılır: 394 yapı adası (68 yıkık, 212 hasarlı, 114 olası
+hasarlı) ve 73 yol kesimi (39 yıkık, 31 hasarlı, 3 olası hasarlı). Yıkık yol kesimi kapalı sayılır.
+Yapı adası hasarı 30 m çevreye yayılır ve yanındaki yolun hızı düşer (yıkık 0.2, hasarlı 0.5,
+olası 0.8). Yürüyüşte, verinin kapsadığı yapılaşmış alanda genel enkaz katsayısı yerine hasar
+derecesinden gelen katsayı kullanılır (hasarsız 0.8 … yıkık 0.3). Verinin kapsamadığı yerde
+(herhangi bir kayda 300 m'den uzak) genel enkaz katsayısı geçerlidir.
+
+Sınırlar: veri Şubat 2023 durumudur, bugünkü yol durumunu göstermez; AOI11 yalnız Antakya merkezini
+kapsar; "bina" kaydı tek bina değil yapı adasıdır.
+
+### 7.9 Gerçek vakalarla sınama
+
+Haberlerde yer alan iki Asi vakası kullanıldı (`scripts/validate_water_cases.py`,
+`results/validation/water_cases.md`). Vaka 1: 2 Şubat 2026'da Defne Turunçlu'da suya düşen kişinin
+bedeni 9 gün sonra Asi ağzında bulundu (yaklaşık 42 km, GloFAS debisi 104-163 m³/s). Vaka 2:
+Aralık 2026'da Demirköprü'de suya düşen kişinin bedeni yaklaşık 20 m ileride bulundu (düşük debi).
+
+İlk sürüm iki vakada da tutmadı: Vaka 1'de parçacıkların yalnız %1-4'ü 9 günde denize ulaştı
+(model taşkında cesedi fazla tutuyordu), Vaka 2'de ise parçacıkların %1'i 100 m içinde kaldı (model
+düşük debide cesedi fazla taşıyordu). İki fiziksel düzeltmeden (dipte harekete geçme eşiği, debiyle
+güçlü azalan takılma) sonra Vaka 2'de parçacıkların %64'ü ilk saatte 100 m içinde kalıyor; Vaka 1'de
+denize ulaşan oran %3-12'ye çıktı ama hâlâ düşük. Yani model taşkında uzak taşınmayı hâlâ az tahmin
+ediyor. İki vaka düzeltmeyi yönlendirdiği için bağımsız doğrulama değildir; AFAD/jandarma kayıtlarından
+daha çok vaka gerekir.
 
 ## 8. Bilinen sınırlamalar
 
@@ -305,4 +358,10 @@ kıyı akıntısı (Copernicus Marine) ve rüzgâr sürüklenmesi (leeway) bu y�
   implications.* USGS Professional Paper 252.
 - Harrigan, S. ve diğ. (2020). GloFAS-ERA5 operational global river discharge reanalysis 1979-present.
   *Earth System Science Data*, 12, 2043-2060.
-- Open-Meteo Flood API ve Weather API. https://open-meteo.com/en/docs/flood-api
+- Open-Meteo Flood API, Weather API ve Marine API. https://open-meteo.com/en/docs/flood-api
+- Allen, A. A., Plourde, J. V. (1999). *Review of leeway: field experiments and implementation.*
+  U.S. Coast Guard Research and Development Center, Report CG-D-08-99.
+- Breivik, Ø., Allen, A. A., Maisondieu, C., Roth, J. C. (2011). Wind-induced drift of objects at sea:
+  the leeway field method. *Applied Ocean Research*, 33(2), 100-109.
+- Copernicus Emergency Management Service, EMSR648 (Türkiye depremi, 2023), AOI11 Antakya Grading.
+  https://rapidmapping.emergency.copernicus.eu/EMSR648/

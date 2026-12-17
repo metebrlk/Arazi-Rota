@@ -16,6 +16,8 @@ Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 3
 - Araç tipleri: binek, 4x4, motosiklet. Her yol türünde (OSM highway) hız ve toprak yol / patikada
   eğim sınırı ayrı; 4x4 ve motosiklet isteğe bağlı yol dışına çıkabilir
 - Sonuç: X km araç + Y km yürüyüş ve süreleri, haritada iki renk
+- İsteğe bağlı deprem hasar verisi (Copernicus EMS EMSR648, Antakya, Şubat 2023): yıkık yol kapalı,
+  hasarlı yapı adası yanındaki yollar yavaş
 - Ara noktalı rota (sürükle-bırak, sağ tıkla silme, Shift+tık ile en uygun yere ara nokta ekleme)
 - İki maliyet modeli: *Arazi modeli* (yönlü Tobler + arazi örtüsü + OSM yol/patika + enkaz cezası)
   ve *Klasik Tobler* (sadece eğim). İkisi aynı anda çizilip karşılaştırılabilir.
@@ -32,6 +34,11 @@ Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 3
 - 1 sa / 6 sa / 1 gün / 3 gün olasılık dağılımı ve öncelikli arama noktaları
 - İnternet varsa GloFAS nehir debisi (günlük seri) ve Open-Meteo yağış/sıcaklık; küçük derede yağıştan
   rasyonel yöntemle debi tahmini. İnternet yoksa debi elle girilir
+- OSM akarsu, köprü, baraj ve savak verisi (varsa) akış ağını ve takılma noktalarını iyileştirir
+- Denizde sürüklenme (Samandağ bölgesi): yüzey akıntısı + rüzgâr etkisi (leeway), kıyıya vurma;
+  internet varsa Open-Meteo Marine akıntı ve rüzgâr serisi
+- İki kamuya açık Asi vakasıyla sınandı (`results/validation/water_cases.md`): ilk sürüm tutmadı,
+  düzeltildi, taşkında uzak taşınmayı hâlâ az tahmin ediyor
 - Sınır: derinlik ve dip verisi yok; sonuç kesin konum değil, öncelikli arama koridorudur
 
 **Arama alanı (ulaşılabilirlik)**
@@ -60,7 +67,7 @@ Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 3
 - Seçili noktadan her adaya yürüme süresi ve buna göre sıralama
 
 **Saha kullanımı**
-- Yazdırılabilir görev kartı: harita, profil, noktaların MGRS'i, bacak süreleri, iniş alanları, sektörler
+- Yazdırılabilir görev kartı: harita, yaya/araç rotası, su sürüklenmesi, iniş alanları, sektörler
 - GPX izi yükleme: gerçek süre ile model tahmini, plan rotasından sapma
 
 **Harita ve koordinat**
@@ -130,7 +137,11 @@ python scripts/evaluate_speed.py data/antakya --out results/antakya
 ### Yeni bölge
 
 `regions/antakya.json` dosyasını kopyalayıp `bbox` (boylam/enlem) ve `crs` (UTM dilimi) değerlerini
-değiştirin, `prepare_region.py` ile hazırlayın ve `REGION=<id>` ile başlatın.
+değiştirin, `prepare_region.py` ile hazırlayın ve `REGION=<id>` ile başlatın. Su yapıları için
+`python scripts/fetch_water_features.py regions/<id>.json` çalıştırın.
+
+Hazır bölgeler: `antakya` (varsayılan), `amanos`, `samandag` (kıyı ve Asi ağzı). Windows'ta
+`baslat.bat samandag` ile kıyı bölgesi açılır.
 
 ## Proje yapısı
 
@@ -143,7 +154,8 @@ backend/app/
   analysis.py    ulaşılabilirlik ve görüş alanı
   vehicle.py     araç / karışık (araç + yürüyüş) rota ve ulaşılabilirlik
   water.py       akarsu ağı ve suda sürüklenme simülasyonu
-  weather.py     GloFAS debisi ve Open-Meteo yağış/sıcaklık (internet varsa)
+  weather.py     GloFAS debisi, Open-Meteo yağış/sıcaklık, deniz akıntısı ve rüzgâr (internet varsa)
+  coast.py       denizde sürüklenme (akıntı + leeway)
   lpb.py         kayıp kişi olasılık haritası ve arama sektörleri
   coverage.py    çoklu gözcü yerleşimi (maksimum kapsama)
   hlz.py         helikopter iniş alanı adayları

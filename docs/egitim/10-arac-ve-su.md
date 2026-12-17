@@ -65,6 +65,20 @@ arama noktaları köprülere mi kayıyor?
 içerdiği için yağışı ikinci kez eklemiyoruz. Küçük derede (havza < 100 km²) GloFAS işe yaramaz;
 orada rasyonel yöntem (Q = 0.278·C·i·A) kullanılır.
 
+## 7. Deniz (coast.py) ve hasar verisi
+
+Denizde nesne iki kuvvetle taşınır: akıntı ve rüzgâr (leeway). `simulate_sea()` her parçacığa
+kendi leeway oranını ve akıntı hatasını verir, 10 dakikalık adımlarla ilerletir, karaya değeni
+"kıyıya vurmuş" sayar. Hasar verisinde (`damage_layers()`), yıkık yol kesimleri kapanır, hasarlı
+yapı adalarının yanındaki yollar yavaşlar.
+
+## 8. Gerçek vakalarla sınama: dürüstlük dersi
+
+`scripts/validate_water_cases.py` iki Asi vakasını çalıştırır. İlk model ikisinde de tutmadı;
+düzeltmeden sonra biri makul, diğeri hâlâ zayıf. Jüriye bunu saklamadan anlat: "Model önce yanlıştı,
+nedenini bulduk, düzelttik, ama iki vakayla doğrulanmış sayılmaz" demek, "çalışıyor" demekten daha
+güçlüdür.
+
 ## Sınırlar (ezberle, jüride kendin söyle)
 
 - Derinlik ve dip verisi yok; hız mertebe düzeyinde.

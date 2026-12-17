@@ -136,7 +136,7 @@ def test_more_discharge_goes_further(river):
 
 def test_flood_scale():
     assert flood_scale(10) == pytest.approx(1)
-    assert flood_scale(500) == 0.5
+    assert flood_scale(500) == 0.15
     assert flood_scale(0.1) == 1.3
 
 

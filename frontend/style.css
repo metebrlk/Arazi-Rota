@@ -84,3 +84,4 @@ label input[type=number], label input[type=text], label input[type=datetime-loca
   border: 1px solid var(--line); border-radius: 4px; font: inherit; font-size: 12.5px; }
 button.primary { background: var(--fg); color: #fff; border-color: var(--fg); }
 .legend-line { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+[hidden] { display: none !important; }

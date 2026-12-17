@@ -14,7 +14,7 @@ from .analysis import AnalysisError, reach_summary, reachability, viewshed
 from .vehicle import VEHICLES, damage_layers, VehicleError, VehicleGraphCache, plan, reach_times
 from .water import (DriftParams, WaterError, downstream_path, hydrology, simulate, snap_to_channel,
                     summarize)
-from .coast import CoastError, SeaParams, has_sea, simulate_sea, snap_to_sea, summarize_sea
+from .coast import CoastError, sea_mask, SeaParams, has_sea, simulate_sea, snap_to_sea, summarize_sea
 from .weather import fetch_conditions, fetch_marine
 from .coverage import place_observers
 from .hlz import HLZParams, find_hlz
@@ -487,7 +487,7 @@ def water_drift(req: DriftRequest) -> dict:
         "info": {"snapped_m": round(moved, 1), "area_km2": round(float(path.area_km2[0]), 1),
                  "slope_median": round(float(np.median(path.slope)), 5),
                  "snag_scale": round(sim["snag_scale"], 2),
-                 "exits_region": True},
+                 "ends_at_sea": bool(sea_mask(s.region).ravel()[path.nodes[-1]])},
         "limits": [
             "Derinlik (batimetri), dip malzemesi ve gerçek nehir kesiti verisi yok; hız mertebe düzeyinde tahmindir.",
             "Baraj, regülatör ve savaklar modelde yok.",

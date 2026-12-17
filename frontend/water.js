@@ -151,12 +151,12 @@ function showDriftHour(h) {
   clearMarkers(water.markers);
   r.points.forEach((p, i) => water.markers.push(pin(i + 1, "#993404", [p.lon, p.lat], () => flyTo(p.lon, p.lat))));
   const pct = (x) => `%${Math.round(x * 100)}`;
+  if (water.kind === "sea") return renderSea(r, pct);
   const rows = r.points.map((p, i) => `<li data-lon="${p.lon}" data-lat="${p.lat}">
       <span class="num" style="background:#993404">${i + 1}</span>
       <span><b>${pct(p.probability)}</b> olasılık · akış yönünde ${p.km} km
       ${p.features.length ? ` · ${p.features.join(", ")}` : ""}<br>
       <span class="mono">${p.mgrs}</span>${p.stuck_probability > 0.01 ? ` · takılmış olma ${pct(p.stuck_probability)}` : ""}</span></li>`).join("");
-  if (water.kind === "sea") return renderSea(r, pct);
   const i = water.result.info;
   $("driftResult").hidden = false;
   $("driftResult").innerHTML = `<dl>
@@ -192,6 +192,7 @@ segment("waterKind", (v) => {
   water.kind = v;
   $("seaBox").hidden = v !== "sea";
   $("dischargeBox").hidden = v === "sea";
+  if (v === "sea") $("floating").value = "1";
   $("waterHint").textContent = v === "sea"
     ? "Kişinin denize düştüğü ya da en son görüldüğü yere tıklayın. Kara üzerindeyse en yakın deniz hücresine taşınır."
     : "Kişinin suya düştüğü ya da en son suda görüldüğü yere tıklayın. Nokta en yakın akarsuya taşınır.";
