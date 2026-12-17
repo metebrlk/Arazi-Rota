@@ -165,19 +165,21 @@ def damage_layers(region: Region):
 
             feats = json.loads(f.read_text(encoding="utf-8"))["features"]
             grade = np.zeros(region.shape, np.uint8)
-            blocked = np.zeros(region.shape, bool)
-            road_geoms = []
+            road_grade = np.zeros(region.shape, np.uint8)
+            road_geoms: dict[int, list] = {}
             for ft in feats:
                 pr, g = ft.get("properties", {}), ft.get("geometry")
                 if not g:
                     continue
                 if pr.get("kind") == "road":
+                    # Yıkılmış yol kesimi kapalı; hasarlı / olası hasarlı yavaş (bina hasarıyla aynı çarpanlar)
+                    code = grade_code(pr.get("grade") or pr.get("damage_gra")) or 3
                     if g["type"] == "LineString":
-                        road_geoms.append(_to_utm(region, g))
+                        road_geoms.setdefault(code, []).append(_to_utm(region, g))
                     elif g["type"] == "Point":
                         r, c = region.lonlat_to_rowcol(*g["coordinates"][:2])
                         if region.contains(r, c):
-                            blocked[r, c] = True
+                            road_grade[r, c] = max(road_grade[r, c], code)
                     continue
                 code = grade_code(pr.get("grade"))
                 if not code:
@@ -188,10 +190,13 @@ def damage_layers(region: Region):
                     r, c = region.lonlat_to_rowcol(lon, lat)
                     if region.contains(r, c):
                         grade[r, c] = max(grade[r, c], code)
-            if road_geoms:
-                blocked |= rasterize(((g, 1) for g in road_geoms), out_shape=region.shape,
-                                     transform=region.transform, all_touched=True).astype(bool)
-            any_rec = (grade > 0) | blocked
+            for code in sorted(road_geoms):
+                # all_touched kapalı: kapanmayı yolun kendisiyle sınırla, kesişen yolları gereksiz kapatma
+                rasterize(((g, code) for g in road_geoms[code]), out=road_grade,
+                          transform=region.transform, all_touched=False)
+            blocked = road_grade == 3
+            any_rec = (grade > 0) | (road_grade > 0)
+            grade = np.maximum(grade, np.where(road_grade < 3, road_grade, 0))
             covered = binary_dilation(any_rec, iterations=max(1, int(300 / region.cell_size)))
             grade = grey_dilation(grade, size=(3, 3))
             out = (grade, blocked, covered)
@@ -236,11 +241,11 @@ def cell_speed(region: Region, vehicle: Vehicle, offroad: bool, rubble: float, u
     if dmg is None:
         speed[built] *= rubble
     else:
-        grade, blocked, covered = dmg
+        dgrade, blocked, covered = dmg
         # Hasar verisinin kapsadığı yerde gerçek hasar, dışında genel enkaz katsayısı
         speed[built & ~covered] *= rubble
         for code, f in DAMAGE_ROAD_FACTOR.items():
-            speed[covered & (grade == code)] *= f
+            speed[covered & (dgrade == code)] *= f
         speed[blocked] = 0
     speed[~np.isfinite(region.elevation)] = 0
     return speed, grade

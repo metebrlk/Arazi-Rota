@@ -7,5 +7,6 @@ data/*
 !data/README.md
 !data/antakya/
 !data/amanos/
+!data/samandag/
 data/*/gps/
 .tools/

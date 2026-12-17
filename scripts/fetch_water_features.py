@@ -82,6 +82,7 @@ def fetch(cfg_path: Path, out_root: Path) -> Path:
             time.sleep(10 * (attempt + 1))
     feats = to_features(elements)
     out = out_root / cfg["id"] / "osm_water.geojson"
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, ensure_ascii=False),
                    encoding="utf-8")
     counts = {}

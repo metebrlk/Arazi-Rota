@@ -181,7 +181,7 @@ def test_damage_layers_slow_roads(region_dir, tmp_path):
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]},
          "properties": {"grade": "Destroyed"}},
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": [blon, blat]},
-         "properties": {"kind": "road", "status": "blocked"}},
+         "properties": {"kind": "road", "grade": "Destroyed"}},
     ]}))
     grade, blocked, covered = damage_layers(reg)
     assert grade[h // 2, col] == 3          # 30 m çevreye yayıldı
