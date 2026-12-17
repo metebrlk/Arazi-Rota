@@ -23,28 +23,50 @@
 
     <nav id="tabs">
       <button data-tab="route" class="active">1 · Rota</button>
-      <button data-tab="reach">2 · Arama</button>
-      <button data-tab="view">3 · Görüş</button>
-      <button data-tab="lz">4 · İniş</button>
-      <button data-tab="layers">5 · Katman</button>
+      <button data-tab="reach">2 · Kayıp kişi</button>
+      <button data-tab="view">3 · Analiz</button>
+      <button data-tab="layers">4 · Katman</button>
     </nav>
 
     <!-- ROTA -->
     <section id="tab-route" class="tab active">
-      <p class="hint">Tıkla: nokta ekle · Sürükle: taşı · Sağ tık: sil · Ctrl+Z: geri al</p>
+      <div class="seg" id="travelMode">
+        <button data-v="yaya" class="active">Yürüyerek</button>
+        <button data-v="arac">Araçla</button>
+        <button data-v="karisik">Araç + yürüyüş</button>
+      </div>
+      <div id="vehicleBox" hidden>
+        <div class="row2">
+          <label>Araç
+            <select id="vehicle"></select>
+          </label>
+          <label class="check" id="offroadLbl" title="Araç yoldan çıkıp çayır, tarla, çıplak zeminde ilerleyebilir (eğim sınırıyla)">
+            <input type="checkbox" id="offroad"> Yol dışına çıkabilir</label>
+        </div>
+        <label class="check" id="parkLbl"><input type="checkbox" id="parkKnown"> Aracın bırakıldığı yer biliniyor</label>
+        <p id="parkHint" class="muted small" hidden>Haritada aracın bulunduğu yere tıklayın.</p>
+      </div>
+      <p class="hint" id="routeHint">Haritaya tıkla: önce başlangıç, sonra varış. Sürükle: taşı · Sağ tık: sil</p>
       <ol id="waypoints"></ol>
-      <div class="row">
-        <label>Model
+
+      <div id="routeResult" class="result" hidden></div>
+      <div class="buttons">
+        <button id="clearRoute">Temizle</button>
+        <button id="gpxBtn" disabled>GPX</button>
+        <button id="geojsonBtn" disabled>GeoJSON</button>
+        <button id="shareBtn" disabled title="Rotayı bağlantı olarak kopyala">Bağlantı</button>
+        <button id="sheetBtn" disabled title="Yazdırılabilir görev kartı">Görev kartı</button>
+      </div>
+
+      <details id="advanced">
+        <summary>Gelişmiş ayarlar</summary>
+        <label>Yürüyüş modeli
           <select id="model">
             <option value="arazi">Arazi modeli (yönlü eğim + örtü + yol)</option>
             <option value="tobler">Klasik Tobler (sadece eğim)</option>
           </select>
         </label>
-      </div>
-      <label class="check"><input type="checkbox" id="compare"> İki modeli karşılaştır</label>
-
-      <details id="advanced">
-        <summary>Gelişmiş ayarlar</summary>
+        <label class="check"><input type="checkbox" id="compare"> İki yürüyüş modelini karşılaştır</label>
         <label>Ekip hızı
           <select id="speedPreset">
             <option value="1">Normal (1.0)</option>
@@ -57,24 +79,15 @@
         <label>Hız katsayısı: <b id="speedVal">1.00</b>
           <input id="speed" type="range" min="0.2" max="1.5" step="0.05" value="1">
         </label>
-        <label>Azami eğim: <b id="slopeVal">40</b>°
+        <label>Azami eğim (yaya): <b id="slopeVal">40</b>°
           <input id="maxSlope" type="range" min="10" max="70" step="1" value="40">
         </label>
         <label>Yapılaşmış alanda hız (enkaz): <b id="rubbleVal">0.50</b>
           <input id="rubble" type="range" min="0.05" max="1" step="0.05" value="0.5">
         </label>
         <label class="check"><input type="checkbox" id="usePaths" checked> OSM yol ve patikalarını kullan</label>
-        <p class="muted small">Bu ayarlar Arama alanı sekmesinde de kullanılır.</p>
+        <p class="muted small">Enkaz ayarı araç yollarına da uygulanır. Bu ayarlar Kayıp kişi sekmesinde de geçerlidir.</p>
       </details>
-
-      <div id="routeResult" class="result" hidden></div>
-      <div class="buttons">
-        <button id="gpxBtn" disabled>GPX indir</button>
-        <button id="geojsonBtn" disabled>GeoJSON indir</button>
-        <button id="shareBtn" disabled title="Rotayı bağlantı olarak kopyala">Bağlantı</button>
-        <button id="clearRoute">Temizle</button>
-        <button id="sheetBtn" disabled title="Yazdırılabilir görev kartı">Görev kartı</button>
-      </div>
       <details id="trackBox">
         <summary>Saha izi (GPX) yükle ve planla karşılaştır</summary>
         <p class="muted small">Ekibin GPS cihazından gelen GPX dosyası. Zaman damgası varsa gerçek süre, modelin
@@ -85,117 +98,179 @@
       </details>
     </section>
 
-    <!-- ARAMA ALANI -->
+    <!-- KAYIP KİŞİ -->
     <section id="tab-reach" class="tab">
-      <p class="hint">Haritada bir nokta seçin. Örneğin kayıp kişinin son görüldüğü yer ya da toplanma alanı.</p>
-      <p id="reachPoint" class="mono small">Nokta seçilmedi</p>
-      <label>Süre: <b id="minutesVal">60</b> dk
-        <input id="minutes" type="range" min="10" max="360" step="5" value="60">
-      </label>
-      <div class="radio">
-        <label><input type="radio" name="dir" value="from" checked> Bu noktadan yürüyerek</label>
-        <label><input type="radio" name="dir" value="to"> Bu noktaya yürüyerek</label>
+      <div class="seg" id="searchMode">
+        <button data-v="land" class="active">Karada</button>
+        <button data-v="water">Suda</button>
       </div>
-      <div id="reachResult" class="result" hidden></div>
-      <div class="legend-gradient"><span>0 dk</span><i></i><span id="reachMax">60 dk</span></div>
-      <div class="buttons"><button id="clearReach">Temizle</button></div>
 
-      <details id="probBox" open>
-        <summary>Kayıp kişi olasılık haritası ve arama sektörleri</summary>
-        <p class="muted small">Seçili nokta son görülme yeri (IPP) kabul edilir. ISRID istatistiklerine göre
-          kişinin nerede olabileceği hesaplanır, alan önceliklendirilmiş sektörlere bölünür.</p>
-        <label>Kişi profili
-          <select id="lpbProfile"></select>
-        </label>
-        <label id="customQ" hidden>Yüzdelik mesafeler (km): %25, %50, %75, %95
-          <input id="lpbQuantiles" value="1.0, 2.9, 5.1, 12.0">
-        </label>
-        <label>Mesafe ölçüsü
-          <select id="lpbMode">
-            <option value="arazi">Arazi (yürüme süresine göre eşdeğer mesafe)</option>
-            <option value="mesafe">Kuş uçuşu (klasik ISRID halkaları)</option>
+      <div id="landBox">
+        <p class="hint">Haritada kişinin son görüldüğü yere tıklayın.</p>
+        <p id="reachPoint" class="mono small">Nokta seçilmedi</p>
+        <label>Kişi nasıl hareket ediyor?
+          <select id="reachMode">
+            <option value="yaya">Yürüyerek</option>
+            <option value="arac">Araçla (Rota sekmesindeki araç tipi)</option>
+            <option value="karisik">Araçla gidip yürümüş olabilir</option>
           </select>
         </label>
-        <label>Sektör sayısı: <b id="sectorsVal">6</b>
-          <input id="sectors" type="range" min="1" max="10" value="6">
+        <label>Süre: <b id="minutesVal">60</b> dk
+          <input id="minutes" type="range" min="10" max="360" step="5" value="60">
         </label>
-        <div class="buttons"><button id="probBtn" disabled>Olasılığı hesapla</button>
-          <button id="clearProb">Temizle</button></div>
-        <div id="probResult" class="result" hidden></div>
-        <p class="muted small" id="lpbSource"></p>
-      </details>
+        <div class="radio" id="dirBox">
+          <label><input type="radio" name="dir" value="from" checked> Bu noktadan</label>
+          <label><input type="radio" name="dir" value="to"> Bu noktaya (sadece yaya)</label>
+        </div>
+        <div id="reachResult" class="result" hidden></div>
+        <div class="legend-gradient"><span>0 dk</span><i></i><span id="reachMax">60 dk</span></div>
+        <div class="buttons"><button id="clearReach">Temizle</button></div>
+
+        <details id="probBox">
+          <summary>Olasılık haritası ve arama sektörleri</summary>
+          <p class="muted small">Seçili nokta son görülme yeri kabul edilir. ISRID istatistiklerine göre
+            kişinin nerede olabileceği hesaplanır, alan öncelikli sektörlere bölünür.</p>
+          <label>Kişi profili
+            <select id="lpbProfile"></select>
+          </label>
+          <label id="customQ" hidden>Yüzdelik mesafeler (km): %25, %50, %75, %95
+            <input id="lpbQuantiles" value="1.0, 2.9, 5.1, 12.0">
+          </label>
+          <label>Mesafe ölçüsü
+            <select id="lpbMode">
+              <option value="arazi">Arazi (yürüme süresine göre eşdeğer mesafe)</option>
+              <option value="mesafe">Kuş uçuşu (klasik ISRID halkaları)</option>
+            </select>
+          </label>
+          <label>Sektör sayısı: <b id="sectorsVal">6</b>
+            <input id="sectors" type="range" min="1" max="10" value="6">
+          </label>
+          <div class="buttons"><button id="probBtn" disabled>Olasılığı hesapla</button>
+            <button id="clearProb">Temizle</button></div>
+          <div id="probResult" class="result" hidden></div>
+          <p class="muted small" id="lpbSource"></p>
+        </details>
+      </div>
+
+      <div id="waterBox" hidden>
+        <p class="hint">Kişinin suya düştüğü ya da en son suda görüldüğü yere tıklayın. Nokta en yakın akarsuya taşınır.</p>
+        <p id="waterPoint" class="mono small">Nokta seçilmedi</p>
+        <label>Kişinin durumu
+          <select id="floating">
+            <option value="0">Batmış olabilir (bilinçsiz / boğulma şüphesi)</option>
+            <option value="1">Yüzüyor ya da can yelekli</option>
+          </select>
+        </label>
+        <div class="row2">
+          <label>Suya düşme zamanı
+            <input type="datetime-local" id="fallTime">
+          </label>
+          <label>Su sıcaklığı (°C)
+            <input type="number" id="waterTemp" min="0" max="35" step="0.5" value="12">
+          </label>
+        </div>
+        <label>Debi (m³/s): <span class="muted small" id="qHint">elle girin ya da internetten çekin</span>
+          <input type="text" id="discharge" value="20" title="Tek değer ya da günlük seri: 20, 35, 60">
+        </label>
+        <div class="buttons">
+          <button id="condBtn" disabled title="GloFAS debisi, yağış ve hava sıcaklığı (internet gerekir)">Debi ve yağışı çek</button>
+          <button id="driftBtn" disabled class="primary">Sürüklenmeyi hesapla</button>
+          <button id="clearWater">Temizle</button>
+        </div>
+        <div id="condResult" class="result small" hidden></div>
+        <div class="seg small" id="driftTimes" hidden></div>
+        <div id="driftResult" class="result" hidden></div>
+        <details>
+          <summary>Bu hesap neye dayanıyor, sınırları ne?</summary>
+          <p class="muted small">Akarsu ağı yükseklik verisinden çıkarılır. Hız Manning denklemiyle, debi ve yerel
+            eğimden tahmin edilir. 2000 sanal parçacık akıntıyla taşınır; köprü ve keskin kıvrımlarda belli olasılıkla
+            takılır. Batmış bir ceset dipte çok daha yavaş ilerler, su sıcaklığına bağlı olarak günler sonra yüzeye
+            çıkabilir. Derinlik ve dip verisi olmadığı için sonuç kesin konum değil, öncelikli arama koridorudur.</p>
+        </details>
+      </div>
     </section>
 
-    <!-- GÖRÜŞ -->
+    <!-- ANALİZ: GÖRÜŞ + İNİŞ -->
     <section id="tab-view" class="tab">
-      <p class="hint">Gözcü, drone ya da telsiz rölesinin konumunu seçin. Mavi alanlar oradan görülebilir.</p>
-      <p id="viewPoint" class="mono small">Nokta seçilmedi</p>
-      <label>Gözlemci yüksekliği
-        <select id="observerPreset">
-          <option value="1.7">Ayakta insan (1.7 m)</option>
-          <option value="10">Bina çatısı / direk (10 m)</option>
-          <option value="50">Drone, alçak (50 m)</option>
-          <option value="120">Drone, yasal üst sınır (120 m)</option>
-        </select>
-      </label>
-      <label>Hedef yüksekliği: <b id="targetVal">1.7</b> m
-        <input id="target" type="range" min="0" max="20" step="0.1" value="1.7">
-      </label>
-      <label>Yarıçap: <b id="radiusVal">5</b> km
-        <input id="radius" type="range" min="1" max="15" step="0.5" value="5">
-      </label>
-      <div id="viewResult" class="result" hidden></div>
-      <div class="buttons"><button id="clearView">Temizle</button></div>
-
-      <details id="covBox">
-        <summary>Çoklu gözcü / telsiz röle yerleşimi</summary>
-        <p class="muted small">Seçili noktanın çevresindeki alanı en iyi gören N noktayı tepeler arasından seçer
-          (açgözlü maksimum kapsama). Gözlemci yüksekliği ve yarıçap yukarıdaki ayarlardan alınır.</p>
-        <label>Hedef alan
-          <select id="covTarget">
-            <option value="reach">Noktadan X dk yürüme alanı</option>
-            <option value="circle">Noktanın çevresindeki daire</option>
+      <div class="seg" id="analysisMode">
+        <button data-v="view" class="active">Görüş alanı</button>
+        <button data-v="lz">Helikopter iniş</button>
+      </div>
+      <div id="viewBox">
+        <p class="hint">Gözcü, drone ya da telsiz rölesinin konumuna tıklayın. Mavi alanlar oradan görülür.</p>
+        <p id="viewPoint" class="mono small">Nokta seçilmedi</p>
+        <label>Gözlemci yüksekliği
+          <select id="observerPreset">
+            <option value="1.7">Ayakta insan (1.7 m)</option>
+            <option value="10">Bina çatısı / direk (10 m)</option>
+            <option value="50">Drone, alçak (50 m)</option>
+            <option value="120">Drone, yasal üst sınır (120 m)</option>
           </select>
         </label>
-        <label><span id="covSizeLabel">Süre</span>: <b id="covSizeVal">90</b> <span id="covSizeUnit">dk</span>
-          <input id="covSize" type="range" min="15" max="240" step="15" value="90">
+        <label>Yarıçap: <b id="radiusVal">5</b> km
+          <input id="radius" type="range" min="1" max="15" step="0.5" value="5">
         </label>
-        <label>Gözcü sayısı: <b id="covKVal">3</b>
-          <input id="covK" type="range" min="1" max="8" value="3">
-        </label>
-        <div class="buttons"><button id="covBtn" disabled>Yerleştir</button><button id="clearCov">Temizle</button></div>
-        <div id="covResult" class="result" hidden></div>
-      </details>
-    </section>
+        <details>
+          <summary>Gelişmiş</summary>
+          <label>Hedef yüksekliği: <b id="targetVal">1.7</b> m
+            <input id="target" type="range" min="0" max="20" step="0.1" value="1.7">
+          </label>
+        </details>
+        <div id="viewResult" class="result" hidden></div>
+        <div class="buttons"><button id="clearView">Temizle</button></div>
 
-    <!-- İNİŞ ALANI -->
-    <section id="tab-lz" class="tab">
-      <p class="hint">Helikopter iniş alanı adayları: düz, açık ve çevresinde orman/yapı olmayan alanlar.
-        Haritaya tıklarsanız aramayı o noktanın çevresiyle sınırlar ve oradan yürüme süresine göre sıralar.</p>
-      <p id="lzPoint" class="mono small">Nokta seçilmedi (tüm bölge)</p>
-      <label>Azami eğim: <b id="lzSlopeVal">7</b>°
-        <input id="lzSlope" type="range" min="2" max="12" step="1" value="7">
-      </label>
-      <label>Asgari boyut
-        <select id="lzSize">
-          <option value="1">30 x 30 m (hafif helikopter, sınırda)</option>
-          <option value="2" selected>60 x 60 m (hafif / orta)</option>
-          <option value="3">90 x 90 m (ağır / gece)</option>
-        </select>
-      </label>
-      <label>Engel payı
-        <select id="lzBuffer">
-          <option value="0">Yok</option>
-          <option value="1" selected>30 m (orman/yapıdan uzak)</option>
-          <option value="2">60 m</option>
-        </select>
-      </label>
-      <label>Arama yarıçapı: <b id="lzRadiusVal">5</b> km
-        <input id="lzRadius" type="range" min="1" max="20" step="1" value="5">
-      </label>
-      <div class="buttons"><button id="lzBtn">Adayları bul</button><button id="clearLz">Temizle</button></div>
-      <div id="lzResult" class="result" hidden></div>
-      <p class="muted small">30 m çözünürlükte direk, tel, tek ağaç gibi engeller görünmez. Adaylar sahada doğrulanmalıdır.</p>
+        <details id="covBox">
+          <summary>Çoklu gözcü / telsiz röle yerleşimi</summary>
+          <p class="muted small">Seçili noktanın çevresini en iyi gören N noktayı tepeler arasından seçer.
+            Gözlemci yüksekliği ve yarıçap yukarıdaki ayarlardan alınır.</p>
+          <label>Hedef alan
+            <select id="covTarget">
+              <option value="reach">Noktadan X dk yürüme alanı</option>
+              <option value="circle">Noktanın çevresindeki daire</option>
+            </select>
+          </label>
+          <label><span id="covSizeLabel">Süre</span>: <b id="covSizeVal">90</b> <span id="covSizeUnit">dk</span>
+            <input id="covSize" type="range" min="15" max="240" step="15" value="90">
+          </label>
+          <label>Gözcü sayısı: <b id="covKVal">3</b>
+            <input id="covK" type="range" min="1" max="8" value="3">
+          </label>
+          <div class="buttons"><button id="covBtn" disabled>Yerleştir</button><button id="clearCov">Temizle</button></div>
+          <div id="covResult" class="result" hidden></div>
+        </details>
+      </div>
+
+      <div id="lzBox" hidden>
+        <p class="hint">Düz, açık ve çevresinde orman/yapı olmayan alanlar. Haritaya tıklarsanız aramayı o noktanın
+          çevresiyle sınırlar ve oradan yürüme süresine göre sıralar.</p>
+        <p id="lzPoint" class="mono small">Nokta seçilmedi (tüm bölge)</p>
+        <label>Asgari boyut
+          <select id="lzSize">
+            <option value="1">30 x 30 m (hafif helikopter, sınırda)</option>
+            <option value="2" selected>60 x 60 m (hafif / orta)</option>
+            <option value="3">90 x 90 m (ağır / gece)</option>
+          </select>
+        </label>
+        <details>
+          <summary>Gelişmiş</summary>
+          <label>Azami eğim: <b id="lzSlopeVal">7</b>°
+            <input id="lzSlope" type="range" min="2" max="12" step="1" value="7">
+          </label>
+          <label>Engel payı
+            <select id="lzBuffer">
+              <option value="0">Yok</option>
+              <option value="1" selected>30 m (orman/yapıdan uzak)</option>
+              <option value="2">60 m</option>
+            </select>
+          </label>
+          <label>Arama yarıçapı: <b id="lzRadiusVal">5</b> km
+            <input id="lzRadius" type="range" min="1" max="20" step="1" value="5">
+          </label>
+        </details>
+        <div class="buttons"><button id="lzBtn" class="primary">Adayları bul</button><button id="clearLz">Temizle</button></div>
+        <div id="lzResult" class="result" hidden></div>
+        <p class="muted small">30 m çözünürlükte direk, tel, tek ağaç gibi engeller görünmez. Adaylar sahada doğrulanmalıdır.</p>
+      </div>
     </section>
 
     <!-- KATMANLAR -->
@@ -234,7 +309,9 @@
   <dialog id="help">
     <h2>Kısayollar</h2>
     <table>
-      <tr><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Sekme değiştir</td></tr>
+      <tr><td><kbd>1</kbd>–<kbd>4</kbd></td><td>Sekme değiştir</td></tr>
+      <tr><td><kbd>Y</kbd> / <kbd>A</kbd> / <kbd>K</kbd></td><td>Rota: yürüyerek / araçla / araç + yürüyüş</td></tr>
+      <tr><td><kbd>W</kbd></td><td>Akarsu katmanı</td></tr>
       <tr><td><kbd>/</kbd></td><td>Koordinat arama</td></tr>
       <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Son rota noktasını geri al</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Açık sekmeyi temizle</td></tr>
@@ -253,5 +330,7 @@
   <script src="vendor/basemaps.js"></script>
   <script src="app.js"></script>
   <script src="features.js"></script>
+  <script src="travel.js"></script>
+  <script src="water.js"></script>
 </body>
 </html>

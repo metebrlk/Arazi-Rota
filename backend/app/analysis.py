@@ -39,6 +39,11 @@ def reachability(region: Region, graph: CostGraph, lonlat, minutes: float,
     limit_s = minutes * 60
     times = graph.travel_times(graph.node(row, col), reverse=(direction == "to"), limit=limit_s)
     t_min = (times / 60).reshape(graph.shape)
+    return (t_min, *reach_summary(region, t_min, minutes))
+
+
+def reach_summary(region: Region, t_min: np.ndarray, minutes: float) -> tuple[dict, dict]:
+    """Süre rasterinden eş-süre konturları ve alan istatistiği (yaya, araç, karışık için ortak)."""
     reach = np.isfinite(t_min)
     if reach.sum() <= 1:
         raise AnalysisError("nokta geçilemez arazide")
@@ -48,7 +53,7 @@ def reachability(region: Region, graph: CostGraph, lonlat, minutes: float,
     filled = np.where(reach, t_min, minutes * 2)
     contours = _contours_geojson(region, filled, levels, "minutes")
     area_km2 = reach.sum() * region.cell_size ** 2 / 1e6
-    return t_min, contours, {"area_km2": round(float(area_km2), 2), "levels": levels}
+    return contours, {"area_km2": round(float(area_km2), 2), "levels": levels}
 
 
 def _nice_step(minutes: float) -> float:

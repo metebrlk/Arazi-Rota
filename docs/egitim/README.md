@@ -15,6 +15,7 @@ yazıldı. Her biri 20-40 dakikalık. Sırayla git: her ders bir öncekinin üze
 | 7 | [Arayüz](07-arayuz.md) | MapLibre, durum yönetimi, olaylar | `app.js`, `features.js` |
 | 8 | [Araştırma ve istatistik](08-arastirma.md) | Deney tasarımı, eğitim/test, Wilcoxon, bootstrap | `evaluate_models.py`, `calibrate.py`, `evaluate_speed.py` |
 | 9 | [Jüri hazırlığı](09-juri.md) | Muhtemel sorular ve dürüst cevaplar | — |
+| 10 | [Araç ve su](10-arac-ve-su.md) | Karışık rota, akış ağı, sürüklenme, debi | `vehicle.py`, `water.py`, `weather.py` |
 
 **Nasıl çalışılır:** Her dersi okurken ilgili dosyayı yanında aç. "Alıştırma" kısmını mutlaka yap:
 kodu değiştirip sonucu görmek, okumaktan çok daha kalıcı. Sondaki soruları cevaplayamıyorsan dersi

@@ -1,5 +1,6 @@
 """FastAPI uygulaması: HTTP uç noktaları."""
 import base64
+from datetime import datetime
 from functools import lru_cache
 
 import numpy as np
@@ -9,7 +10,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from .analysis import AnalysisError, reachability, viewshed
+from .analysis import AnalysisError, reach_summary, reachability, viewshed
+from .vehicle import VEHICLES, VehicleError, VehicleGraphCache, plan, reach_times
+from .water import (DriftParams, WaterError, downstream_path, hydrology, simulate, snap_to_channel,
+                    summarize)
+from .weather import fetch_conditions
 from .coverage import place_observers
 from .hlz import HLZParams, find_hlz
 from .lpb import PROFILES, probability_map, sectors
@@ -34,6 +39,7 @@ class State:
     def __init__(self, region: Region):
         self.region = region
         self.graphs = GraphCache(region)
+        self.vgraphs = VehicleGraphCache(region)
         self.slope = slope_degrees(region.elevation, region.cell_size)
 
 
@@ -73,11 +79,36 @@ class RouteRequest(BaseModel):
     params: Params = Params()
 
 
+class Travel(BaseModel):
+    """Ulaşım modu: yaya, sadece araç, araç + yürüyüş."""
+    mode: str = Field("yaya", pattern="^(yaya|arac|karisik)$")
+    vehicle: str = Field("binek", description="binek | 4x4 | motosiklet")
+    offroad: bool = Field(False, description="4x4 / motosiklet yol dışına çıkabilir")
+    park_point: LonLat | None = Field(None, description="Aracın bırakıldığı bilinen yer (karışık mod)")
+    park_minutes: float = Field(2, ge=0, le=60)
+
+
 class ReachRequest(BaseModel):
     point: LonLat
     minutes: float = Field(60, gt=0, le=600)
     direction: str = Field("from", pattern="^(from|to)$")
     params: Params = Params()
+    travel: Travel = Travel()
+
+
+class MultiRouteRequest(BaseModel):
+    points: list[LonLat] = Field(min_length=2, max_length=25)
+    params: Params = Params()
+    travel: Travel = Travel(mode="karisik")
+
+
+class DriftRequest(BaseModel):
+    point: LonLat
+    discharge: list[float] = Field([20.0], min_length=1, max_length=10,
+                                   description="m³/s; günlük seri, ilk değer düşme günü")
+    floating: bool = Field(False, description="Canlı / can yelekli: yüzeyde kalır")
+    water_temp_c: float = Field(12, ge=0, le=35)
+    hours: list[float] = Field([1, 6, 24, 72], min_length=1, max_length=6)
 
 
 class ViewshedRequest(BaseModel):
@@ -248,13 +279,44 @@ def route_gpx(req: RouteRequest) -> Response:
                     headers={"Content-Disposition": 'attachment; filename="rota.gpx"'})
 
 
+@app.get("/api/vehicles")
+def vehicles() -> dict:
+    return {k: {"name": v.name, "offroad": bool(v.offroad_kmh), "speed_kmh": v.speed_kmh,
+                "max_grade": v.max_grade, "offroad_grade": v.offroad_grade} for k, v in VEHICLES.items()}
+
+
+@app.post("/api/route/multi")
+def route_multi(req: MultiRouteRequest) -> dict:
+    """Araçla ya da araç + yürüyüşle rota. Yaya modu için /api/route kullanılır."""
+    s = state()
+    t = req.travel
+    if t.mode == "yaya":
+        raise HTTPException(400, "yaya modu için /api/route kullanın")
+    try:
+        car = s.vgraphs.get(t.vehicle, t.offroad, req.params.rubble_factor)
+        walk = s.graphs.get(req.params.cost()) if t.mode == "karisik" else None
+        return plan(s.region, t.mode, list(req.points), car, walk,
+                    park_point=t.park_point, park_s=t.park_minutes * 60)
+    except VehicleError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.post("/api/reachability")
 def reach(req: ReachRequest) -> dict:
     s = state()
+    t = req.travel
     try:
-        t_min, contours, stats = reachability(
-            s.region, s.graphs.get(req.params.cost()), req.point, req.minutes, req.direction)
-    except AnalysisError as exc:
+        if t.mode == "yaya":
+            t_min, contours, stats = reachability(
+                s.region, s.graphs.get(req.params.cost()), req.point, req.minutes, req.direction)
+        else:
+            if req.direction == "to":
+                raise HTTPException(400, "araçlı modda sadece 'bu noktadan' yönü destekleniyor")
+            car = s.vgraphs.get(t.vehicle, t.offroad, req.params.rubble_factor)
+            walk = s.graphs.get(req.params.cost()) if t.mode == "karisik" else None
+            t_min = reach_times(s.region, t.mode, req.point, req.minutes, car, walk, t.park_minutes * 60)
+            contours, stats = reach_summary(s.region, t_min, req.minutes)
+    except (AnalysisError, VehicleError) as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"image": _image(reachability_layer(t_min, req.minutes)), "contours": contours,
             "stats": stats}
@@ -358,6 +420,67 @@ def track_compare(req: TrackRequest) -> dict:
         return compare_track(s.region, req.track, req.times, planned, s.graphs.get(req.params.cost()))
     except AnalysisError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+# ---------------------------------------------------------------- su: sürüklenme
+def _river(point):
+    s = state()
+    hy = hydrology(s.region)
+    try:
+        node, moved = snap_to_channel(s.region, hy, point)
+    except WaterError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return s, hy, node, moved
+
+
+@app.get("/api/water/info")
+def water_info(lon: float, lat: float) -> dict:
+    """Tıklanan noktanın en yakın akarsuyu: havza alanı ve yerel eğim."""
+    s, hy, node, moved = _river((lon, lat))
+    path = downstream_path(s.region, hy, node)
+    return {"snapped_m": round(moved, 1), "area_km2": round(float(path.area_km2[0]), 1),
+            "slope": round(float(path.slope[0]), 5), "length_km": round(path.s[-1] / 1000, 2),
+            "lon": float(path.lonlat[0, 0]), "lat": float(path.lonlat[0, 1])}
+
+
+@app.get("/api/water/conditions")
+def water_conditions(lon: float, lat: float, time: str | None = None) -> dict:
+    """İnternet varsa GloFAS debisi + yağış + hava sıcaklığı. Yoksa errors dolu döner."""
+    s, hy, node, _ = _river((lon, lat))
+    at = datetime.fromisoformat(time) if time else datetime.now()
+    area = float(hy.area_km2.ravel()[node])
+    return fetch_conditions(lon, lat, at, area) | {"area_km2": round(area, 1)}
+
+
+@app.post("/api/water/drift")
+def water_drift(req: DriftRequest) -> dict:
+    s, hy, node, moved = _river(req.point)
+    path = downstream_path(s.region, hy, node)
+    sim = simulate(path, DriftParams(req.discharge, req.floating, req.water_temp_c, tuple(req.hours)))
+    results = summarize(path, sim)
+    for r in results:
+        for p in r["points"]:
+            p |= {"mgrs": describe(p["lat"], p["lon"])["mgrs"]}
+    line = [[round(float(x), 6), round(float(y), 6)] for x, y in path.lonlat]
+    return {
+        "river": {"type": "Feature", "geometry": {"type": "LineString", "coordinates": line},
+                  "properties": {"length_km": round(path.s[-1] / 1000, 2)}},
+        "snags": [{"type": sn["type"], "km": round(float(path.s[sn["i"]]) / 1000, 2),
+                   "lon": float(path.lonlat[sn["i"], 0]), "lat": float(path.lonlat[sn["i"], 1])}
+                  for sn in path.snags],
+        "results": results,
+        "info": {"snapped_m": round(moved, 1), "area_km2": round(float(path.area_km2[0]), 1),
+                 "slope_median": round(float(np.median(path.slope)), 5),
+                 "snag_scale": round(sim["snag_scale"], 2),
+                 "exits_region": True},
+        "limits": [
+            "Derinlik (batimetri), dip malzemesi ve gerçek nehir kesiti verisi yok; hız mertebe düzeyinde tahmindir.",
+            "Baraj, regülatör ve savaklar modelde yok.",
+            "Kollardan katılan debi ihmal edildi.",
+            "Takılma olasılıkları ve yüzeye çıkış kuralı kaba değerlerdir, kalibre edilmemiştir.",
+            "Sonuç kesin konum değil, öncelikli arama koridorudur.",
+        ],
+    }
 
 
 # Çevrimdışı altlık (prepare_basemap.py ile hazırlandıysa): PMTiles dosyası, yazı tipleri, semboller.

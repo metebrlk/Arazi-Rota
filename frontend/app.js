@@ -21,7 +21,10 @@ const state = {
   tab: "route",
   waypoints: [],          // [[lon, lat], ...]
   markers: [],
-  routes: {},             // model -> GeoJSON Feature
+  routes: {},             // model -> GeoJSON Feature (yaya)
+  multi: null,            // araç / karışık rota sonucu {segments, summary}
+  travel: { mode: "yaya", park: null, parkMarker: null },
+  sub: { reach: "land", view: "view" },   // sekme içi alt bölüm
   overlap: null,
   reach: { point: null, marker: null, result: null },
   view: { point: null, marker: null, result: null },
@@ -154,6 +157,7 @@ function addOverlays() {
 
   const c = state.region.corners;
   addFeatureOverlays();
+  addWaterOverlays();
   map.addSource("region-outline", {
     type: "geojson",
     data: { type: "Feature", geometry: { type: "Polygon", coordinates: [[...c, c[0]]] } },
@@ -183,7 +187,12 @@ function addOverlays() {
 }
 map.on("style.load", addOverlays);
 
+const SEGMENT_COLORS = { arac: "#5b2a86", yaya: "#c0392b" };
 function routesGeoJSON() {
+  if (state.multi) {
+    return { type: "FeatureCollection", features: state.multi.segments.map((f) => ({
+      ...f, properties: { model: f.properties.kind, color: SEGMENT_COLORS[f.properties.kind] } })) };
+  }
   const features = Object.values(state.routes).map((f) => ({
     ...f, properties: { model: f.properties.model, color: ROUTE_COLORS[f.properties.model] },
   }));
@@ -263,7 +272,7 @@ function setTab(tab) {
   state.tab = tab;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === `tab-${tab}`));
-  $("profile").hidden = tab !== "route" || !primaryRoute();
+  $("profile").hidden = tab !== "route" || !primaryRoute() || !!state.multi;
   if (!$("profile").hidden) drawProfile();
 }
 document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
@@ -271,10 +280,10 @@ document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("cli
 // Haritaya tıklama, açık sekmeye göre farklı iş yapar
 function handlePoint(lngLat, { shift = false } = {}) {
   const p = [lngLat[0], lngLat[1]];
-  if (state.tab === "route" || state.tab === "layers") addWaypoint(p, shift);
-  else if (state.tab === "reach") setReachPoint(p);
-  else if (state.tab === "view") setViewPoint(p);
-  else if (state.tab === "lz") setLzPoint(p);
+  if (state.tab === "route" && state.travel.pickPark) setParkPoint(p);
+  else if (state.tab === "route" || state.tab === "layers") addWaypoint(p, shift);
+  else if (state.tab === "reach") (state.sub.reach === "water" ? setWaterPoint : setReachPoint)(p);
+  else if (state.tab === "view") (state.sub.view === "lz" ? setLzPoint : setViewPoint)(p);
 }
 map.on("click", (e) => handlePoint([e.lngLat.lng, e.lngLat.lat], { shift: e.originalEvent.shiftKey }));
 
@@ -343,9 +352,12 @@ async function updateRoute() {
   ["gpxBtn", "geojsonBtn", "shareBtn", "sheetBtn"].forEach((b) => ($(b).disabled = !ready));
   if (!ready) {
     state.routes = {};
+    state.multi = null;
     refreshRoutes();
     return;
   }
+  if (state.travel.mode !== "yaya") return runMulti(id);
+  state.multi = null;
   await busy(async () => {
     const body = { points: state.waypoints, params: params() };
     if ($("compare").checked) {
@@ -370,6 +382,12 @@ function primaryRoute() {
 
 function refreshRoutes() {
   map.getSource("routes")?.setData(routesGeoJSON());
+  if (state.multi) {
+    $("profile").hidden = true;
+    $("routeResult").hidden = false;
+    renderMultiResult();
+    return;
+  }
   const route = primaryRoute();
   $("routeResult").hidden = !route;
   $("profile").hidden = !route || state.tab !== "route";
@@ -409,7 +427,7 @@ function renderRouteResult(route) {
   $("routeResult").innerHTML = html;
 }
 
-["model", "compare", "maxSlope", "rubble", "usePaths", "speed"].forEach((id) =>
+["model", "compare", "maxSlope", "rubble", "usePaths", "speed", "vehicle", "offroad"].forEach((id) =>
   $(id).addEventListener("change", () => {
     updateRoute();
     if (state.reach.point) runReach();
@@ -431,7 +449,7 @@ $("gpxBtn").addEventListener("click", () => busy(async () => {
   download(await api("route.gpx", { points: state.waypoints, params: params() }), "rota.gpx");
 }));
 $("geojsonBtn").addEventListener("click", () => {
-  const fc = { type: "FeatureCollection", features: Object.values(state.routes) };
+  const fc = { type: "FeatureCollection", features: state.multi ? state.multi.segments : Object.values(state.routes) };
   download(new Blob([JSON.stringify(fc)], { type: "application/geo+json" }), "rota.geojson");
 });
 $("shareBtn").addEventListener("click", async () => {
@@ -443,6 +461,7 @@ $("clearRoute").addEventListener("click", clearRoute);
 
 function clearRoute() {
   state.waypoints = [];
+  clearPark();
   renderWaypoints();
   updateRoute();
   history.replaceState(null, "", location.pathname);
@@ -548,6 +567,7 @@ async function runReach() {
       minutes: Number($("minutes").value),
       direction: document.querySelector("input[name=dir]:checked").value,
       params: params(),
+      travel: reachTravel(),
     });
     state.reach.result = res;
     setImage("reach-img", res.image);
@@ -556,7 +576,7 @@ async function runReach() {
     $("reachResult").hidden = false;
     $("reachResult").innerHTML = `<dl><dt>Alan</dt><dd>${res.stats.area_km2} km²</dd>
       <dt>Eş-süre çizgileri</dt><dd>${res.stats.levels.join(", ")} dk</dd></dl>
-      <div class="small muted">${$("minutes").value} dakikada ${dir} bölge. Model: ${params().model}, hız ${params().speed_factor}.</div>`;
+      <div class="small muted">${$("minutes").value} dakikada ${dir} bölge (${reachModeLabel()}).</div>`;
   });
 }
 $("minutes").addEventListener("input", (e) => {
@@ -677,6 +697,7 @@ function writeHash() {
   const h = new URLSearchParams({
     p: state.waypoints.map(([lo, la]) => `${lo.toFixed(5)},${la.toFixed(5)}`).join(";"),
     m: p.model, ms: p.max_slope_deg, s: p.speed_factor, rb: p.rubble_factor, up: p.use_paths ? 1 : 0,
+    tm: state.travel.mode, v: $("vehicle").value, off: $("offroad").checked ? 1 : 0,
   });
   history.replaceState(null, "", `#${h}`);
 }
@@ -690,6 +711,9 @@ function readHash() {
   set("speed", h.get("s"));
   set("rubble", h.get("rb"));
   if (h.get("up") !== null && !$("usePaths").disabled) $("usePaths").checked = h.get("up") === "1";
+  if (h.get("v")) $("vehicle").dataset.pending = h.get("v");
+  if (h.get("off") !== null) $("offroad").checked = h.get("off") === "1";
+  if (h.get("tm")) setTravelMode(h.get("tm"), false);
   state.waypoints = h.get("p").split(";").map((s) => s.split(",").map(Number));
   renderWaypoints();
   updateRoute();
@@ -701,16 +725,20 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") e.target.blur();
     return;
   }
-  const tabs = { 1: "route", 2: "reach", 3: "view", 4: "lz", 5: "layers" };
+  const tabs = { 1: "route", 2: "reach", 3: "view", 4: "layers" };
+  const modes = { y: "yaya", a: "arac", k: "karisik" };
   if (tabs[e.key]) setTab(tabs[e.key]);
+  else if (state.tab === "route" && modes[e.key.toLowerCase()] && !e.ctrlKey && !e.metaKey) setTravelMode(modes[e.key.toLowerCase()]);
+  else if (e.key.toLowerCase() === "w") toggleLayer("waterways");
   else if (e.key === "/") { e.preventDefault(); $("searchInput").focus(); }
   else if (e.key === "?") $("help").showModal();
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (state.waypoints.length) removeWaypoint(state.waypoints.length - 1);
   } else if (e.key === "Escape") {
-    ({ route: clearRoute, reach: () => { clearReach(); clearProb(); }, view: () => { clearView(); clearCov(); },
-       lz: clearLz }[state.tab] ?? (() => {}))();
+    ({ route: clearRoute,
+       reach: () => (state.sub.reach === "water" ? clearWater() : (clearReach(), clearProb())),
+       view: () => (state.sub.view === "lz" ? clearLz() : (clearView(), clearCov())) }[state.tab] ?? (() => {}))();
   } else if (e.key.toLowerCase() === "h") toggleLayer("hillshade");
   else if (e.key.toLowerCase() === "e") toggleLayer("slope");
   else if (e.key.toLowerCase() === "o") toggleLayer("landcover");

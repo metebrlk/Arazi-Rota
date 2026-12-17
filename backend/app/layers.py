@@ -85,11 +85,27 @@ def viewshed_layer(visible: np.ndarray) -> np.ndarray:
     return rgba
 
 
+def waterways_layer(region: Region) -> np.ndarray:
+    """DEM'den türetilen akarsu ağı: koyu mavi = büyük havza."""
+    from .water import hydrology
+
+    hy = hydrology(region)
+    rgba = np.zeros((*region.shape, 4), np.uint8)
+    m = hy.channel
+    strength = np.clip(np.log10(np.maximum(hy.area_km2, 1.0)) / 2.5, 0, 1)
+    rgba[m, 0] = (120 * (1 - strength[m])).astype(np.uint8)
+    rgba[m, 1] = (170 - 90 * strength[m]).astype(np.uint8)
+    rgba[m, 2] = 230
+    rgba[m, 3] = (150 + 105 * strength[m]).astype(np.uint8)
+    return rgba
+
+
 STATIC_LAYERS = {
     "hillshade": ("Gölgeli kabartma", hillshade),
     "slope": ("Eğim", slope_layer),
     "landcover": ("Arazi örtüsü", landcover_layer),
     "paths": ("Yol ve patikalar (OSM)", paths_layer),
+    "waterways": ("Akarsular (DEM'den türetilmiş)", waterways_layer),
 }
 
 

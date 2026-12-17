@@ -15,7 +15,7 @@ h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); text-transform: u
 .icon { margin-left: auto; width: 26px; height: 26px; border-radius: 50%; padding: 0; }
 #search input { width: 100%; padding: 7px 9px; margin-top: 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
 #searchResult { min-height: 1.2em; margin: 4px 0 6px; }
-#tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-bottom: 10px; }
+#tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin-bottom: 10px; }
 #tabs button { border: none; background: #f0f0ec; padding: 7px 2px; font-size: 12px; border-radius: 4px; cursor: pointer; }
 #tabs button.active { background: var(--fg); color: #fff; }
 .tab { display: none; } .tab.active { display: block; }
@@ -70,3 +70,17 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3p
 .pin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; color: #fff; font: 700 11px system-ui;
   display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px #0006; cursor: pointer; }
 details input[type=file] { font-size: 12px; margin: 6px 0; }
+
+/* sade arayüz: bölümlü seçiciler */
+.seg { display: flex; gap: 0; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { flex: 1; border: none; border-radius: 0; background: #f6f6f2; padding: 7px 4px; font-size: 12.5px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.active { background: var(--fg); color: #fff; }
+.seg.small button { padding: 4px 2px; font-size: 12px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+.row2 label { margin: 4px 0; }
+.row2 label.check { margin-bottom: 10px; }
+label input[type=number], label input[type=text], label input[type=datetime-local] { width: 100%; margin-top: 3px; padding: 4px 6px;
+  border: 1px solid var(--line); border-radius: 4px; font: inherit; font-size: 12.5px; }
+button.primary { background: var(--fg); color: #fff; border-color: var(--fg); }
+.legend-line { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }

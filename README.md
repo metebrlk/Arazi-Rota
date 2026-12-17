@@ -10,7 +10,12 @@ Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 3
 
 ## Özellikler
 
-**Rota**
+**Rota: yürüyerek, araçla, araç + yürüyüş**
+- Üç ulaşım modu: sadece yürüyüş, sadece araç, karışık (araç gidebildiği yere kadar, sonra yürüyüş;
+  aracın bırakılacağı yeri algoritma kendisi seçer ya da bilinen park yeri girilir)
+- Araç tipleri: binek, 4x4, motosiklet. Her yol türünde (OSM highway) hız ve toprak yol / patikada
+  eğim sınırı ayrı; 4x4 ve motosiklet isteğe bağlı yol dışına çıkabilir
+- Sonuç: X km araç + Y km yürüyüş ve süreleri, haritada iki renk
 - Ara noktalı rota (sürükle-bırak, sağ tıkla silme, Shift+tık ile en uygun yere ara nokta ekleme)
 - İki maliyet modeli: *Arazi modeli* (yönlü Tobler + arazi örtüsü + OSM yol/patika + enkaz cezası)
   ve *Klasik Tobler* (sadece eğim). İkisi aynı anda çizilip karşılaştırılabilir.
@@ -20,7 +25,17 @@ Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 3
 - Etkileşimli yükseklik profili (grafikte gezinince haritada konum gösterilir)
 - GPX (izleme + ara noktalar) ve GeoJSON dışa aktarma, rotayı bağlantı olarak paylaşma
 
+**Suda kaybolan kişi: akıntıyla sürüklenme**
+- Akarsu ağı yükseklik verisinden çıkarılır (priority-flood + D8), düşme noktası en yakın akarsuya taşınır
+- Manning denklemi + hidrolik geometri ile hız, 2000 parçacıklı Monte Carlo sürüklenme
+- Köprü ve keskin kıvrımlarda takılma, batmış cesedin dipte yavaş ilerlemesi, su sıcaklığına bağlı yüzeye çıkış
+- 1 sa / 6 sa / 1 gün / 3 gün olasılık dağılımı ve öncelikli arama noktaları
+- İnternet varsa GloFAS nehir debisi (günlük seri) ve Open-Meteo yağış/sıcaklık; küçük derede yağıştan
+  rasyonel yöntemle debi tahmini. İnternet yoksa debi elle girilir
+- Sınır: derinlik ve dip verisi yok; sonuç kesin konum değil, öncelikli arama koridorudur
+
 **Arama alanı (ulaşılabilirlik)**
+- Kişi yürüyerek, araçla ya da araçla gidip yürüyerek hareket ediyor olabilir
 - *Bu noktadan*: kayıp kişinin son görüldüğü yerden X dakikada yürüyerek ulaşabileceği alan
 - *Bu noktaya*: ekibin X dakikada toplanma alanına hangi bölgelerden ulaşabileceği
 - Yönlü model sayesinde iki sonuç farklıdır (yokuş aşağı yayılmak yokuş yukarıdan kolaydır)
@@ -49,7 +64,7 @@ Pilot bölge: **Hatay, Antakya ve Defne çevresi** (6 Şubat 2023 depremleri), 3
 - GPX izi yükleme: gerçek süre ile model tahmini, plan rotasından sapma
 
 **Harita ve koordinat**
-- Gölgeli kabartma, eğim sınıfları, arazi örtüsü ve OSM yol katmanları (saydamlık ayarlı)
+- Gölgeli kabartma, eğim sınıfları, arazi örtüsü, OSM yol ve akarsu katmanları (saydamlık ayarlı)
 - Koordinat arama: ondalık derece, DMS (Türkçe K/G/D/B dahil) ve MGRS
 - Durum çubuğunda imleç konumu (DD + MGRS), yükseklik, eğim ve arazi türü
 - Klavye kısayolları (`?` ile listelenir), altlık haritaya ulaşılamazsa çevrimdışı görünüm
@@ -126,6 +141,9 @@ backend/app/
   graph.py       ızgarayı 16 yönlü, yönlü grafa çevirme + Dijkstra (scipy)
   routing.py     ara noktalı rota ve istatistikler
   analysis.py    ulaşılabilirlik ve görüş alanı
+  vehicle.py     araç / karışık (araç + yürüyüş) rota ve ulaşılabilirlik
+  water.py       akarsu ağı ve suda sürüklenme simülasyonu
+  weather.py     GloFAS debisi ve Open-Meteo yağış/sıcaklık (internet varsa)
   lpb.py         kayıp kişi olasılık haritası ve arama sektörleri
   coverage.py    çoklu gözcü yerleşimi (maksimum kapsama)
   hlz.py         helikopter iniş alanı adayları
@@ -133,7 +151,8 @@ backend/app/
   layers.py      raster katmanları PNG'ye çevirme
   coords.py      DD / DMS / MGRS ayrıştırma ve biçimleme
   main.py        FastAPI uç noktaları
-frontend/        MapLibre GL tabanlı arayüz (derleme adımı yok): app.js çekirdek, features.js saha özellikleri
+frontend/        MapLibre GL tabanlı arayüz (derleme adımı yok): app.js çekirdek, features.js saha özellikleri,
+                 travel.js ulaşım modları, water.js suda sürüklenme
 scripts/         veri hazırlama, yapay test bölgesi, model değerlendirme
 regions/         bölge tanımları
 data/antakya/    hazırlanmış pilot bölge verisi

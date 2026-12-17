@@ -123,3 +123,23 @@ def test_track_endpoint(client, center):
         "track": [[lon - 0.01, lat], [lon, lat + 0.005], [lon + 0.01, lat]],
         "route_points": [[lon - 0.01, lat], [lon + 0.01, lat]]})
     assert r.status_code == 200 and "deviation" in r.json()
+
+
+def test_multi_route_and_water_api(client, center):
+    r = client.post("/api/route/multi", json={"points": [list(center), [center[0] + 0.01, center[1] + 0.01]],
+                                              "travel": {"mode": "karisik", "vehicle": "4x4", "offroad": True}})
+    assert r.status_code == 200, r.text
+    assert r.json()["summary"]["total_s"] > 0
+    assert client.post("/api/route/multi", json={"points": [list(center)] * 2, "travel": {"mode": "yaya"}}).status_code == 400
+    assert client.get("/api/vehicles").json()["binek"]["offroad"] is False
+    r = client.post("/api/reachability", json={"point": list(center), "minutes": 10,
+                                               "travel": {"mode": "arac", "vehicle": "binek"}})
+    assert r.status_code == 200, r.text
+    info = client.get("/api/water/info", params={"lon": center[0], "lat": center[1]})
+    if info.status_code == 200:
+        d = client.post("/api/water/drift", json={"point": [info.json()["lon"], info.json()["lat"]],
+                                                  "discharge": [5, 10], "hours": [1, 6]})
+        assert d.status_code == 200, d.text
+        assert [x["hours"] for x in d.json()["results"]] == [1, 6]
+        assert d.json()["limits"]
+    assert client.get("/api/layers/waterways.png").status_code == 200

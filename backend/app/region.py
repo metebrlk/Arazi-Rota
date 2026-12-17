@@ -90,6 +90,7 @@ def _read(path: Path, dtype: str) -> tuple[np.ndarray, Affine, CRS]:
 
 def load_region(directory: Path) -> Region:
     meta = json.loads((directory / "region.json").read_text(encoding="utf-8"))
+    meta["_dir"] = str(directory)
     elevation, transform, crs = _read(directory / "dem.tif", "float64")
     if not crs.is_projected:
         raise ValueError(f"{directory}/dem.tif metrik bir CRS'te olmalı (ör. UTM)")

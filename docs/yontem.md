@@ -224,6 +224,59 @@ değil). Böylece "model bu izi ne kadar sürede yürüneceğini tahmin ediyor" 
 zaman damgalı izlerde `gerçek süre / model süresi` oranı çıkar. Bu, modelin doğrudan hız
 doğrulamasına temel oluşturur.
 
+### 7.5 Araçla ve karışık ulaşım
+
+Kayıp kişi araçla gelmiş olabilir; ekip de araçla gidip yürüyebilir. OSM `highway` etiketleri yedi
+yol türüne ayrılıp aynı 30 m ızgaraya yazılır (ana yol küçük yolun üstüne). Her araç tipinin
+(binek, 4x4, motosiklet) her yol türünde sabit bir hızı ve toprak yol / patika için en dik eğim sınırı
+vardır (binek toprak yolda %15, 4x4 %35, motosiklet %30). Asfalt yolda eğim sınırı uygulanmaz:
+yol araç için yapılmıştır ve 30 m DSM yol eğimini olduğundan dik gösterebilir. Eğim, DEM hafifçe
+yumuşatılarak hesaplanır. 4x4 ve motosiklet isteğe bağlı yol dışına çıkabilir (çayır, tarla, çıplak
+zemin; orman, yapılaşmış alan ve su hariç; eğim sınırı %20 / %15).
+
+Karışık mod iki katmanlı tek bir grafla çözülür: düğüm *i* "araçtayım", düğüm *N+i* "yayayım".
+Araç katmanından yaya katmanına her sürülebilir hücrede park süresi (2 dk) maliyetli tek yönlü bir
+geçiş vardır. Tek bir Dijkstra, aracın en iyi bırakılacağı yeri kendisi bulur. Aracın bırakıldığı
+yer biliniyorsa rota iki bacağa bölünür.
+
+Sınırlar: hızlar kalibre edilmemiştir; trafik, yol kapanması, köprü yıkımı bilinmez; enkaz katsayısı
+yapılaşmış alandaki yollara toptan uygulanır; OSM'de `tracktype` (toprak yol kalitesi) çoğu yolda yoktur.
+
+### 7.6 Suda sürüklenme
+
+**Akış ağı.** WorldCover su hücreleri DEM'de 10 m alçaltılır ("yakma"), sonra priority-flood
+(Barnes vd. 2014) ile her hücrenin suyunu verdiği komşu bulunur; çukur ve düzlükler kendiliğinden
+çözülür. Havza alanı 1 km²'yi geçen hücreler akarsu sayılır. Düşme noktası en yakın akarsuya
+taşınır ve bölge sınırına kadar akış ekseni çıkarılır (1 boyutlu model).
+
+**Hız.** Manning denklemi ve genişlik için hidrolik geometri (W = a·Q^0.5, Leopold ve Maddock 1953)
+birleştirilince geniş kanalda kapalı form çıkar:
+
+    v = a^-0.4 · Q^0.2 · S^0.3 · n^-0.6
+
+S, akış ekseni boyunca ±500 m penceredeki yerel eğimdir. Pürüzlülük n (0.03-0.07) ve genişlik
+katsayısı a (2.5-6) bilinmediği için her parçacıkta rastgele seçilir; böylece belirsizlik sonuca taşınır.
+
+**Parçacıklar.** 2000 parçacık 60 sn adımlarla ilerler. Yüzeyde akıntının %80-105'i, dipte %5-30'u
+hızla gider. Takılma, akış ekseni boyunca birikimli bir tehlike fonksiyonuyla modellenir: yatak
+boyunca sürekli küçük bir tehlike (yavaş kesimlerde 3 katı) ve köprü (akışa dik iki yanında yol olan
+hücre) ile keskin kıvrımlarda (~500 m'de >75° dönüş) nokta tehlikesi. Debi arttıkça takılma azalır
+(kaba kural). Kişi yüzmüyorsa ceset ilk ~10 dakikada batar; yüzeye çıkış süresi birikmiş derece-gün
+kuralıyla (60-150 °C·gün / su sıcaklığı) kabaca tahmin edilir, 4 °C altında 3 gün içinde çıkmaz kabul edilir.
+
+**Debi ve yağış.** İnternet varsa GloFAS v4 günlük debi serisi (Open-Meteo Flood API) kullanılır.
+GloFAS yağışı zaten içerir (yağış → yüzey akışı → debi), bu yüzden yağış ikinci kez eklenmez; günlük
+seri sayesinde 3 gün içindeki debi artışı hıza yansır. GloFAS ~5 km çözünürlüktedir ve küçük dereleri
+çözemez: bölge içi havzası 100 km²'den küçük derelerde debi, son 24 saatin en yoğun 6 saatlik
+yağışından rasyonel yöntemle (Q = 0.278·C·i·A, C = 0.3) kabaca tahmin edilir. Su sıcaklığı, son 7 günün
+hava sıcaklığından kaba bir kuralla önerilir. Her değer elle değiştirilebilir.
+
+**Sınırlar.** Derinlik (batimetri), dip malzemesi ve gerçek kesit yoktur; baraj, regülatör ve savaklar
+bilinmez; kollardan gelen ek debi ihmal edilir; takılma olasılıkları, dip hızı oranı ve derece-gün
+aralığı literatürden esinlenen kaba değerlerdir ve kalibre edilmemiştir. Bölgede deniz kıyısı yoktur,
+kıyı akıntısı (Copernicus Marine) ve rüzgâr sürüklenmesi (leeway) bu yüzden uygulanmadı. Çıktı bir
+"öncelikli arama koridoru"dur; sahada uzman (AFAD, DSİ, dalgıç ekipler) yargısının yerini tutmaz.
+
 ## 8. Bilinen sınırlamalar
 
 1. **GLO-30 bir yüzey modelidir (DSM).** Bina ve ağaç tepelerini içerir. Kentte binalar "tepe",
@@ -234,7 +287,7 @@ doğrulamasına temel oluşturur.
 4. **Tobler fonksiyonu** patikada yürüyen sağlıklı yetişkinler için türetilmiştir. Yük, gece ve
    yorgunluk tek bir hız katsayısıyla temsil edilir.
 5. **Zemin katsayıları kalibre edilmemiştir** (bkz. bölüm 2).
-6. Su sınıfı dışında nehir derinliği, akıntı ve sel durumu modellenmez.
+6. Nehir derinliği ve kesiti bilinmez; sürüklenme modeli mertebe düzeyindedir (bkz. 7.6).
 
 ## Kaynaklar
 
@@ -246,3 +299,10 @@ doğrulamasına temel oluşturur.
   https://www.alpine-rescue.org/system/production/article/documents/file/005/312/a4507c99bbf7f6ade0b44cd1068b2354b42ae1dd3748ad1612445944f372f92c/20251009-1130-ICAR_2025_LPB_Koester.pdf
 - Nemhauser, G. L., Wolsey, L. A., Fisher, M. L. (1978). An analysis of approximations for maximizing
   submodular set functions. *Mathematical Programming*, 14, 265-294.
+- Barnes, R., Lehman, C., Mulla, D. (2014). Priority-flood: An optimal depression-filling and
+  watershed-labeling algorithm for digital elevation models. *Computers & Geosciences*, 62, 117-127.
+- Leopold, L. B., Maddock, T. (1953). *The hydraulic geometry of stream channels and some physiographic
+  implications.* USGS Professional Paper 252.
+- Harrigan, S. ve diğ. (2020). GloFAS-ERA5 operational global river discharge reanalysis 1979-present.
+  *Earth System Science Data*, 12, 2043-2060.
+- Open-Meteo Flood API ve Weather API. https://open-meteo.com/en/docs/flood-api
