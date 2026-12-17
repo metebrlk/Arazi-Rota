@@ -65,7 +65,12 @@ def build_graph(region: Region, params: CostParams) -> CostGraph:
     elev = region.elevation
     h, w = elev.shape
     res = region.cell_size
-    factor = surface_factor(region.landcover, region.paths, params)
+    damage = None
+    if params.use_damage:
+        from .vehicle import damage_layers
+
+        damage = damage_layers(region)
+    factor = surface_factor(region.landcover, region.paths, params, damage)
     passable = (factor > 0) & np.isfinite(elev)
     max_grad = np.tan(np.radians(params.max_slope_deg))
     directional = params.model == "arazi"

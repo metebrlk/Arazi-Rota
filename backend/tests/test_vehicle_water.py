@@ -160,3 +160,69 @@ def test_rational_and_temp():
     assert rational_discharge(10, 10, c=0.3, base_l_s_km2=0) == pytest.approx(8.34)
     assert water_temp_from_air(-10) == 2
     assert water_temp_from_air(None) is None
+
+
+# ------------------------------------------------------------------ hasar verisi ve deniz
+def test_damage_layers_slow_roads(region_dir, tmp_path):
+    import json
+    import shutil
+
+    from app.region import load_region
+    from app.vehicle import build_vehicle_graph, cell_speed, damage_layers
+
+    d = tmp_path / "dmg"
+    shutil.copytree(region_dir, d)
+    reg = load_region(d)
+    h, w = reg.shape
+    col = int(w * 0.5)
+    lon, lat = _cell_lonlat(reg, h // 2, col + 1)
+    blon, blat = _cell_lonlat(reg, h // 4, col)
+    (d / "damage_emsr648.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]},
+         "properties": {"grade": "Destroyed"}},
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [blon, blat]},
+         "properties": {"kind": "road", "status": "blocked"}},
+    ]}))
+    grade, blocked, covered = damage_layers(reg)
+    assert grade[h // 2, col] == 3          # 30 m çevreye yayıldı
+    assert blocked[h // 4, col]
+    v0, _ = cell_speed(reg, VEHICLES["binek"], False, 1.0, False)
+    v1, _ = cell_speed(reg, VEHICLES["binek"], False, 1.0, True)
+    assert v1[h // 2, col] == pytest.approx(v0[h // 2, col] * 0.2)
+    assert v1[h // 4, col] == 0
+    # Kapalı yol kuzey-güney bağlantısını keser
+    g = build_vehicle_graph(reg, VEHICLES["binek"], use_damage=True)
+    assert not drivable_mask(g)[h // 4, col]
+
+
+def test_sea_drift_on_synthetic_coast(region):
+    from app.coast import SeaParams, simulate_sea, summarize_sea
+
+    # Demo bölgede deniz yok: göl hücrelerini değil, doğrudan maske üzerinden sınarız
+    sea = np.zeros(region.shape, bool)
+    sea[:, : region.shape[1] // 2] = True
+    object.__setattr__(region, "_sea", sea)
+    try:
+        start = (region.shape[0] // 2, region.shape[1] // 4)
+        east = summarize_sea(region, simulate_sea(region, start, SeaParams([0.3], [90], [0], [0], particles=300,
+                                                                            hours=(1, 24))))
+        assert east[0]["median_km"] == pytest.approx(1.08, abs=0.4)   # 0.3 m/s · 1 sa ≈ 1.1 km
+        assert east[-1]["beached"] > 0.5                                 # doğudaki kıyıya vurur
+        sunk = summarize_sea(region, simulate_sea(region, start, SeaParams([0.3], [90], [0], [0], floating=False,
+                                                                            water_temp_c=2, particles=100, hours=(6,))))
+        assert sunk[0]["sunk"] == 1.0
+    finally:
+        object.__delattr__(region, "_sea")
+
+
+def test_parse_marine_units():
+    from app.weather import parse_marine
+
+    t = ["2026-03-01T00:00", "2026-03-01T01:00"]
+    m = {"hourly": {"time": t, "ocean_current_velocity": [3.6, None], "ocean_current_direction": [90, 100]},
+         "hourly_units": {"ocean_current_velocity": "km/h"}}
+    w = {"hourly": {"time": t, "wind_speed_10m": [5, 6], "wind_direction_10m": [200, 210]},
+         "hourly_units": {"wind_speed_10m": "m/s"}}
+    out = parse_marine(m, w, datetime(2026, 3, 1, 0), hours=2)
+    assert out["current_ms"] == [1.0, 1.0]
+    assert out["wind_dir"] == [200, 210]

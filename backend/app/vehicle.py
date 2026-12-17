@@ -128,6 +128,77 @@ def road_raster(region: Region) -> np.ndarray:
     return roads
 
 
+# ------------------------------------------------------------------ deprem hasar verisi (varsa)
+DAMAGE_ROAD_FACTOR = {1: 0.8, 2: 0.5, 3: 0.2}    # yakınındaki en ağır bina hasarına göre yol hız çarpanı
+DAMAGE_WALK_FACTOR = {0: 0.8, 1: 0.7, 2: 0.5, 3: 0.3}   # yapılaşmış alanda yürüme çarpanı
+
+
+def grade_code(text) -> int:
+    t = str(text or "").lower()
+    if "destroy" in t or "yıkıl" in t:
+        return 3
+    if "possib" in t:
+        return 1
+    if "damag" in t or "hasar" in t:
+        return 2
+    return 0
+
+
+def damage_layers(region: Region):
+    """data/<bölge>/damage_emsr648.geojson -> (bina hasar derecesi rasteri 0-3, kapalı yol maskesi, kapsama maskesi).
+
+    Bina hasarı 30 m çevresine yayılır (enkaz yola taşar). Kapsama: herhangi bir hasar kaydına 300 m'den
+    yakın hücreler; dışında veri yok sayılır ve genel enkaz katsayısı geçerli kalır. Dosya yoksa None.
+    """
+    if hasattr(region, "_damage"):
+        return region._damage
+    out = None
+    d = region.meta.get("_dir")
+    if d:
+        import json
+        from pathlib import Path
+
+        f = Path(d) / "damage_emsr648.geojson"
+        if f.exists():
+            from rasterio.features import rasterize
+            from scipy.ndimage import binary_dilation, grey_dilation
+
+            feats = json.loads(f.read_text(encoding="utf-8"))["features"]
+            grade = np.zeros(region.shape, np.uint8)
+            blocked = np.zeros(region.shape, bool)
+            road_geoms = []
+            for ft in feats:
+                pr, g = ft.get("properties", {}), ft.get("geometry")
+                if not g:
+                    continue
+                if pr.get("kind") == "road":
+                    if g["type"] == "LineString":
+                        road_geoms.append(_to_utm(region, g))
+                    elif g["type"] == "Point":
+                        r, c = region.lonlat_to_rowcol(*g["coordinates"][:2])
+                        if region.contains(r, c):
+                            blocked[r, c] = True
+                    continue
+                code = grade_code(pr.get("grade"))
+                if not code:
+                    continue
+                pts = [g["coordinates"]] if g["type"] == "Point" else (
+                    g["coordinates"][0] if g["type"] == "Polygon" else [])
+                for lon, lat, *_ in pts[:1] if g["type"] == "Point" else pts:
+                    r, c = region.lonlat_to_rowcol(lon, lat)
+                    if region.contains(r, c):
+                        grade[r, c] = max(grade[r, c], code)
+            if road_geoms:
+                blocked |= rasterize(((g, 1) for g in road_geoms), out_shape=region.shape,
+                                     transform=region.transform, all_touched=True).astype(bool)
+            any_rec = (grade > 0) | blocked
+            covered = binary_dilation(any_rec, iterations=max(1, int(300 / region.cell_size)))
+            grade = grey_dilation(grade, size=(3, 3))
+            out = (grade, blocked, covered)
+    object.__setattr__(region, "_damage", out)
+    return out
+
+
 def _to_utm(region: Region, geom: dict) -> dict:
     xs, ys = zip(*geom["coordinates"])
     ux, uy = region._to_utm.transform(np.array(xs), np.array(ys))
@@ -142,7 +213,7 @@ def _smooth_dem(region: Region) -> np.ndarray:
     return cached
 
 
-def cell_speed(region: Region, vehicle: Vehicle, offroad: bool, rubble: float):
+def cell_speed(region: Region, vehicle: Vehicle, offroad: bool, rubble: float, use_damage: bool = False):
     """Her hücre için araç hızı (m/s, 0 = geçilemez) ve izin verilen en dik eğim."""
     roads = road_raster(region)
     speed = np.zeros(region.shape)
@@ -161,14 +232,23 @@ def cell_speed(region: Region, vehicle: Vehicle, offroad: bool, rubble: float):
         grade[off] = vehicle.offroad_grade
     # Deprem sonrası: yapılaşmış alandaki yollar enkazla kısmen kapalı
     built = region.landcover == 50
-    speed[built] *= rubble
+    dmg = damage_layers(region) if use_damage else None
+    if dmg is None:
+        speed[built] *= rubble
+    else:
+        grade, blocked, covered = dmg
+        # Hasar verisinin kapsadığı yerde gerçek hasar, dışında genel enkaz katsayısı
+        speed[built & ~covered] *= rubble
+        for code, f in DAMAGE_ROAD_FACTOR.items():
+            speed[covered & (grade == code)] *= f
+        speed[blocked] = 0
     speed[~np.isfinite(region.elevation)] = 0
     return speed, grade
 
 
 def build_vehicle_graph(region: Region, vehicle: Vehicle, offroad: bool = False,
-                        rubble: float = 1.0) -> CostGraph:
-    speed, grade_lim = cell_speed(region, vehicle, offroad, rubble)
+                        rubble: float = 1.0, use_damage: bool = False) -> CostGraph:
+    speed, grade_lim = cell_speed(region, vehicle, offroad, rubble, use_damage)
     elev = _smooth_dem(region)
     h, w = elev.shape
     res = region.cell_size
@@ -208,15 +288,16 @@ class VehicleGraphCache:
         self._items: OrderedDict = OrderedDict()
         self._lock = Lock()
 
-    def get(self, vehicle: str, offroad: bool, rubble: float) -> CostGraph:
+    def get(self, vehicle: str, offroad: bool, rubble: float, use_damage: bool = False) -> CostGraph:
         if vehicle not in VEHICLES:
             raise VehicleError(f"araç tipi şunlardan biri olmalı: {', '.join(VEHICLES)}")
-        key = (vehicle, bool(offroad and VEHICLES[vehicle].offroad_kmh), round(rubble, 2))
+        use_damage = bool(use_damage and damage_layers(self.region) is not None)
+        key = (vehicle, bool(offroad and VEHICLES[vehicle].offroad_kmh), round(rubble, 2), use_damage)
         with self._lock:
             if key in self._items:
                 self._items.move_to_end(key)
                 return self._items[key]
-        g = build_vehicle_graph(self.region, VEHICLES[vehicle], key[1], key[2])
+        g = build_vehicle_graph(self.region, VEHICLES[vehicle], key[1], key[2], key[3])
         with self._lock:
             self._items[key] = g
             while len(self._items) > self.size:

@@ -44,6 +44,7 @@ class CostParams:
     # Arazi örtüsü katsayılarını değiştirmek için: ((sınıf, katsayı), ...). None = varsayılanlar.
     # Kalibrasyon scripti bunu kullanır. 50 (yapılaşmış) verilirse rubble_factor'ın yerine geçer.
     landcover_factors: tuple[tuple[int, float], ...] | None = None
+    use_damage: bool = False      # EMSR648 hasar verisi varsa yapılaşmış alanda genel enkaz yerine kullan
 
     def normalized(self) -> "CostParams":
         """Önbellek anahtarı olarak kullanılabilmesi için değerleri yuvarlar."""
@@ -53,7 +54,7 @@ class CostParams:
         if self.landcover_factors:
             lf = tuple(sorted((int(k), round(float(v), 3)) for k, v in self.landcover_factors))
         return CostParams(self.model, round(self.max_slope_deg, 1), round(self.speed_factor, 2),
-                          round(self.rubble_factor, 2), self.use_paths, lf)
+                          round(self.rubble_factor, 2), self.use_paths, lf, self.use_damage)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -70,7 +71,7 @@ def tobler_kmh(gradient: np.ndarray, directional: bool) -> np.ndarray:
     return 6.0 * np.exp(-3.5 * (np.abs(gradient) + 0.05))
 
 
-def surface_factor(landcover: np.ndarray, paths: np.ndarray, p: CostParams) -> np.ndarray:
+def surface_factor(landcover: np.ndarray, paths: np.ndarray, p: CostParams, damage=None) -> np.ndarray:
     """Her piksel için zemin hız katsayısı (0 = geçilemez)."""
     if p.model == "tobler":
         # Temel model zemini yok sayar ama suyu yine de geçilemez kabul eder
@@ -89,4 +90,13 @@ def surface_factor(landcover: np.ndarray, paths: np.ndarray, p: CostParams) -> n
             on_path = paths == cls
             # Yapılaşmış alandaki yollar da enkazdan etkilenir
             factor[on_path] = np.where(landcover[on_path] == 50, min(f, rubble * 1.4), f)
+    if damage is not None and p.use_damage:
+        # Gerçek hasar verisinin kapsadığı yerde, yapılaşmış alanın hızı hasar derecesinden gelir
+        from .vehicle import DAMAGE_WALK_FACTOR
+
+        grade, blocked, covered = damage
+        built = (landcover == 50) & covered
+        for code, f in DAMAGE_WALK_FACTOR.items():
+            m = built & (grade == code)
+            factor[m] = np.where(paths[m] > 0, min(1.0, f * 1.4), f)
     return factor

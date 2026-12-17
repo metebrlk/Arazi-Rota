@@ -41,6 +41,50 @@ class WaterError(ValueError):
     pass
 
 
+# ------------------------------------------------------------------ OSM su yapıları (varsa)
+def osm_water(region: Region) -> dict | None:
+    """data/<bölge>/osm_water.geojson: akarsu eksenleri, baraj, savak, köprü (fetch_water_features.py)."""
+    if hasattr(region, "_osm_water"):
+        return region._osm_water
+    out = None
+    d = region.meta.get("_dir")
+    if d:
+        import json
+        from pathlib import Path
+
+        f = Path(d) / "osm_water.geojson"
+        if f.exists():
+            from rasterio.features import rasterize
+
+            from .vehicle import _to_utm
+
+            feats = json.loads(f.read_text(encoding="utf-8"))["features"]
+            rivers = np.zeros(region.shape, np.uint8)     # 2 = nehir/kanal, 1 = dere
+            bridges = np.zeros(region.shape, bool)
+            barriers = []                                  # (satır, sütun, tür, ad)
+            lines = {"river": [], "stream": [], "bridge": []}
+            for ft in feats:
+                k, g = ft["properties"]["kind"], ft["geometry"]
+                if g["type"] == "LineString" and len(g["coordinates"]) >= 2 and k in lines:
+                    lines[k].append(_to_utm(region, g))
+                elif k in ("dam", "weir", "waterfall", "lock_gate"):
+                    coords = g["coordinates"] if g["type"] == "LineString" else [g["coordinates"]]
+                    lon = float(np.mean([c[0] for c in coords]))
+                    lat = float(np.mean([c[1] for c in coords]))
+                    r, c = region.lonlat_to_rowcol(lon, lat)
+                    if region.contains(r, c):
+                        barriers.append((r, c, k, ft["properties"].get("name")))
+            for k, val in (("stream", 1), ("river", 2)):
+                if lines[k]:
+                    rasterize(((g, val) for g in lines[k]), out=rivers, transform=region.transform, all_touched=True)
+            if lines["bridge"]:
+                bridges = rasterize(((g, 1) for g in lines["bridge"]), out_shape=region.shape,
+                                    transform=region.transform, all_touched=True).astype(bool)
+            out = {"rivers": rivers, "bridges": bridges, "barriers": barriers}
+    object.__setattr__(region, "_osm_water", out)
+    return out
+
+
 # ------------------------------------------------------------------ akış ağı
 @dataclass
 class Hydro:
@@ -56,6 +100,10 @@ def hydrology(region: Region) -> Hydro:
     elev = region.elevation.copy()
     elev[~np.isfinite(elev)] = -1e6           # veri yok = dışarı akış
     elev[region.landcover == 80] -= 10.0      # su hücrelerini yatağa yak
+    osm = osm_water(region)
+    if osm is not None:                       # OSM akarsu eksenleri varsa onları da yak
+        elev[osm["rivers"] == 2] -= 15.0
+        elev[osm["rivers"] == 1] -= 5.0
     h, w = elev.shape
     n = h * w
     z = elev.ravel().tolist()
@@ -95,6 +143,8 @@ def hydrology(region: Region) -> Hydro:
             acc[j] += acc[i]
     area = np.array(acc, dtype=float).reshape(h, w) * region.cell_size ** 2 / 1e6
     channel = (area >= CHANNEL_KM2) | (region.landcover == 80)
+    if osm is not None:
+        channel |= osm["rivers"] > 0
     hydro = Hydro(np.array(recv, dtype=np.int64), area, channel)
     object.__setattr__(region, "_hydro", hydro)
     return hydro
@@ -172,19 +222,38 @@ def find_snags(region: Region, path: RiverPath, rows, cols) -> list[dict]:
     sc = gaussian_filter1d(cols.astype(float), 4, mode="nearest")
     a, b = np.clip(idx - 3, 0, k - 1), np.clip(idx + 3, 0, k - 1)
     heading = np.arctan2(sr[b] - sr[a], sc[b] - sc[a])
+    osm = osm_water(region)
     last_bridge = -99
-    for i in range(1, k - 1):
-        r, c = rows[i], cols[i]
-        # Köprü: yol hücresi ve akışa dik iki yanda da yol var (nehre paralel yolu elemek için)
-        if 0 < roads[r, c] <= 6 and i - last_bridge > 5:
-            pr, pc = -np.sin(heading[i]), np.cos(heading[i])   # akışa dik birim vektör
-            side = []
-            for sgn in (1, -1):
-                rr, cc = int(round(r + sgn * 2 * pr)), int(round(c + sgn * 2 * pc))
-                side.append(0 <= rr < h and 0 <= cc < w and roads[rr, cc] > 0)
-            if all(side):
-                snags.append({"i": i, "type": "köprü", "p_surface": 0.04, "p_bottom": 0.15})
+    if osm is not None and osm["bridges"].any():
+        # OSM'deki köprü çizgileri akış yolunu kesiyorsa köprü (sezgiden daha güvenilir)
+        for i in range(1, k - 1):
+            if osm["bridges"][rows[i], cols[i]] and i - last_bridge > 5:
+                snags.append({"i": i, "type": "köprü (OSM)", "p_surface": 0.04, "p_bottom": 0.15})
                 last_bridge = i
+    else:
+        for i in range(1, k - 1):
+            r, c = rows[i], cols[i]
+            # Köprü: yol hücresi ve akışa dik iki yanda da yol var (nehre paralel yolu elemek için)
+            if 0 < roads[r, c] <= 6 and i - last_bridge > 5:
+                pr, pc = -np.sin(heading[i]), np.cos(heading[i])   # akışa dik birim vektör
+                side = []
+                for sgn in (1, -1):
+                    rr, cc = int(round(r + sgn * 2 * pr)), int(round(c + sgn * 2 * pc))
+                    side.append(0 <= rr < h and 0 <= cc < w and roads[rr, cc] > 0)
+                if all(side):
+                    snags.append({"i": i, "type": "köprü", "p_surface": 0.04, "p_bottom": 0.15})
+                    last_bridge = i
+    if osm is not None and osm["barriers"]:
+        # Baraj ve savak: akış yoluna 90 m'den yakınsa. Baraj gölü cesedi büyük olasılıkla tutar;
+        # savak altındaki geri dönen akıntı (hidrolik sıçrama) da bilinen bir takılma yeridir.
+        P = {"dam": (0.9, 0.95, "baraj"), "weir": (0.4, 0.6, "savak / regülatör"),
+             "lock_gate": (0.5, 0.7, "kapak"), "waterfall": (0.2, 0.4, "çağlayan")}
+        for (br, bc, kind, name) in osm["barriers"]:
+            d = np.hypot(rows - br, cols - bc)
+            i = int(np.argmin(d))
+            if d[i] * region.cell_size <= 90 and 0 < i < k - 1:
+                ps, pb, label = P[kind]
+                snags.append({"i": i, "type": label + (f" ({name})" if name else ""), "p_surface": ps, "p_bottom": pb})
     # Keskin kıvrım: ~500 m içinde yön değişimi > 75°
     turn = np.abs(np.angle(np.exp(1j * (heading[np.clip(idx + 8, 0, k - 1)] - heading[np.clip(idx - 8, 0, k - 1)]))))
     last = -99

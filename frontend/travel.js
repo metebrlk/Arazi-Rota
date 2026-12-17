@@ -105,7 +105,7 @@ function travelBody(mode) {
 
 // ------------------------------------------------------------------ araç / karışık rota
 async function runMulti(id) {
-  ["gpxBtn", "sheetBtn"].forEach((b) => ($(b).disabled = true));
+  $("gpxBtn").disabled = true;
   await busy(async () => {
     const res = await api("route/multi", {
       points: state.waypoints, params: params(), travel: travelBody(state.travel.mode),

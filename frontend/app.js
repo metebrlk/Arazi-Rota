@@ -87,6 +87,7 @@ function params(overrides = {}) {
     speed_factor: Number($("speed").value),
     rubble_factor: Number($("rubble").value),
     use_paths: $("usePaths").checked,
+    use_damage: $("useDamage").checked,
     ...overrides,
   };
 }
@@ -224,6 +225,8 @@ async function loadRegion() {
   }
   buildLayerPanel();
   buildLegends();
+  $("waterKind").hidden = !r.has_sea;
+  $("useDamageLbl").hidden = !r.has_damage;
   map.fitBounds([[r.bounds[0], r.bounds[1]], [r.bounds[2], r.bounds[3]]], { padding: 30, duration: 0 });
   if (map.isStyleLoaded()) addOverlays();
   readHash();
@@ -427,7 +430,7 @@ function renderRouteResult(route) {
   $("routeResult").innerHTML = html;
 }
 
-["model", "compare", "maxSlope", "rubble", "usePaths", "speed", "vehicle", "offroad"].forEach((id) =>
+["model", "compare", "maxSlope", "rubble", "usePaths", "speed", "vehicle", "offroad", "useDamage"].forEach((id) =>
   $(id).addEventListener("change", () => {
     updateRoute();
     if (state.reach.point) runReach();

@@ -111,3 +111,69 @@ def fetch_conditions(lon: float, lat: float, at: datetime, area_km2: float) -> d
     except Exception as exc:
         out["errors"].append(f"Hava verisi alınamadı: {exc}")
     return out
+
+
+# ------------------------------------------------------------------ deniz: akıntı ve rüzgâr
+MARINE_URL = "https://marine-api.open-meteo.com/v1/marine"
+
+
+def _hourly_from(data: dict, keys: list[str], at: datetime, hours: int) -> dict:
+    h = data.get("hourly", {})
+    times = [datetime.fromisoformat(t) for t in h.get("time", [])]
+    start = at.replace(minute=0, second=0, microsecond=0)
+    idx = [i for i, t in enumerate(times) if start <= t < start + timedelta(hours=hours)]
+    return {k: [h.get(k, [None] * len(times))[i] for i in idx] for k in keys} | {
+        "time": [h["time"][i] for i in idx]}
+
+
+def to_ms(values: list, unit: str | None) -> list:
+    f = {"km/h": 1 / 3.6, "m/s": 1.0, "kn": 0.514444, "mph": 0.44704}.get((unit or "m/s").strip(), 1.0)
+    return [None if v is None else round(v * f, 3) for v in values]
+
+
+def parse_marine(marine: dict, wind: dict, at: datetime, hours: int = 73) -> dict:
+    m = _hourly_from(marine, ["ocean_current_velocity", "ocean_current_direction"], at, hours)
+    w = _hourly_from(wind, ["wind_speed_10m", "wind_direction_10m"], at, hours)
+    mu = marine.get("hourly_units", {})
+    wu = wind.get("hourly_units", {})
+
+    def fill(xs):   # eksik saatleri bir önceki değerle doldur
+        out, last = [], None
+        for x in xs:
+            last = x if x is not None else last
+            out.append(last)
+        first = next((x for x in out if x is not None), 0.0)
+        return [first if x is None else x for x in out]
+
+    return {
+        "current_ms": fill(to_ms(m["ocean_current_velocity"], mu.get("ocean_current_velocity"))),
+        "current_dir": fill(m["ocean_current_direction"]),
+        "wind_ms": fill(to_ms(w["wind_speed_10m"], wu.get("wind_speed_10m"))),
+        "wind_dir": fill(w["wind_direction_10m"]),
+        "time": m["time"] or w["time"],
+    }
+
+
+def fetch_marine(lon: float, lat: float, at: datetime, hours: int = 73) -> dict:
+    out: dict = {"errors": [], "sources": []}
+    day = at.date()
+    span = {"start_date": (day - timedelta(days=1)).isoformat(),
+            "end_date": (day + timedelta(days=hours // 24 + 1)).isoformat()}
+    marine = wind = {}
+    try:
+        marine = _get(MARINE_URL, {"latitude": lat, "longitude": lon, "timezone": "auto",
+                                   "hourly": "ocean_current_velocity,ocean_current_direction"} | span)
+        out["sources"].append("Yüzey akıntısı: Meteo-France SMOC - Open-Meteo Marine API")
+    except Exception as exc:
+        out["errors"].append(f"Akıntı verisi alınamadı: {exc}")
+    try:
+        age = (date.today() - day).days
+        url = FORECAST_URL if age <= 85 else ARCHIVE_URL
+        wind = _get(url, {"latitude": lat, "longitude": lon, "timezone": "auto", "wind_speed_unit": "ms",
+                          "hourly": "wind_speed_10m,wind_direction_10m"} | span)
+        out["sources"].append("10 m rüzgâr: Open-Meteo")
+    except Exception as exc:
+        out["errors"].append(f"Rüzgâr verisi alınamadı: {exc}")
+    if marine or wind:
+        out |= parse_marine(marine, wind, at.replace(tzinfo=None), hours)
+    return out

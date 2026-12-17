@@ -11,10 +11,11 @@ from pydantic import BaseModel, Field
 
 from . import config
 from .analysis import AnalysisError, reach_summary, reachability, viewshed
-from .vehicle import VEHICLES, VehicleError, VehicleGraphCache, plan, reach_times
+from .vehicle import VEHICLES, damage_layers, VehicleError, VehicleGraphCache, plan, reach_times
 from .water import (DriftParams, WaterError, downstream_path, hydrology, simulate, snap_to_channel,
                     summarize)
-from .weather import fetch_conditions
+from .coast import CoastError, SeaParams, has_sea, simulate_sea, snap_to_sea, summarize_sea
+from .weather import fetch_conditions, fetch_marine
 from .coverage import place_observers
 from .hlz import HLZParams, find_hlz
 from .lpb import PROFILES, probability_map, sectors
@@ -66,6 +67,7 @@ class Params(BaseModel):
     speed_factor: float = Field(1.0, ge=0.2, le=1.5)
     rubble_factor: float = Field(0.5, ge=0.05, le=1.0)
     use_paths: bool = True
+    use_damage: bool = Field(False, description="EMSR648 deprem hasar verisini kullan (varsa)")
 
     def cost(self, **override) -> CostParams:
         data = self.model_dump() | override
@@ -100,6 +102,17 @@ class MultiRouteRequest(BaseModel):
     points: list[LonLat] = Field(min_length=2, max_length=25)
     params: Params = Params()
     travel: Travel = Travel(mode="karisik")
+
+
+class SeaDriftRequest(BaseModel):
+    point: LonLat
+    current_ms: list[float] = Field([0.15], min_length=1, max_length=200, description="saatlik seri, m/s")
+    current_dir: list[float] = Field([0.0], min_length=1, max_length=200, description="akıntının gittiği yön (°)")
+    wind_ms: list[float] = Field([4.0], min_length=1, max_length=200)
+    wind_dir: list[float] = Field([225.0], min_length=1, max_length=200, description="rüzgârın geldiği yön (°)")
+    floating: bool = True
+    water_temp_c: float = Field(18, ge=0, le=35)
+    hours: list[float] = Field([1, 6, 24, 72], min_length=1, max_length=6)
 
 
 class DriftRequest(BaseModel):
@@ -207,6 +220,8 @@ def region_info() -> dict:
         "center": [sum(lons) / 4, sum(lats) / 4],
         "corners": r.corners_lonlat(),
         "layers": [{"id": k, "name": v[0]} for k, v in STATIC_LAYERS.items()],
+        "has_sea": has_sea(r),
+        "has_damage": damage_layers(r) is not None,
         "offline_basemap": (f"/basemap/{r.meta.get('id')}.pmtiles"
                             if (config.DATA_DIR / "basemap" / f"{r.meta.get('id')}.pmtiles").exists() else None),
         "models": list(MODELS),
@@ -293,7 +308,7 @@ def route_multi(req: MultiRouteRequest) -> dict:
     if t.mode == "yaya":
         raise HTTPException(400, "yaya modu için /api/route kullanın")
     try:
-        car = s.vgraphs.get(t.vehicle, t.offroad, req.params.rubble_factor)
+        car = s.vgraphs.get(t.vehicle, t.offroad, req.params.rubble_factor, req.params.use_damage)
         walk = s.graphs.get(req.params.cost()) if t.mode == "karisik" else None
         return plan(s.region, t.mode, list(req.points), car, walk,
                     park_point=t.park_point, park_s=t.park_minutes * 60)
@@ -312,7 +327,7 @@ def reach(req: ReachRequest) -> dict:
         else:
             if req.direction == "to":
                 raise HTTPException(400, "araçlı modda sadece 'bu noktadan' yönü destekleniyor")
-            car = s.vgraphs.get(t.vehicle, t.offroad, req.params.rubble_factor)
+            car = s.vgraphs.get(t.vehicle, t.offroad, req.params.rubble_factor, req.params.use_damage)
             walk = s.graphs.get(req.params.cost()) if t.mode == "karisik" else None
             t_min = reach_times(s.region, t.mode, req.point, req.minutes, car, walk, t.park_minutes * 60)
             contours, stats = reach_summary(s.region, t_min, req.minutes)
@@ -481,6 +496,37 @@ def water_drift(req: DriftRequest) -> dict:
             "Sonuç kesin konum değil, öncelikli arama koridorudur.",
         ],
     }
+
+
+# ---------------------------------------------------------------- deniz: kıyı sürüklenmesi
+@app.get("/api/coast/conditions")
+def coast_conditions(lon: float, lat: float, time: str | None = None) -> dict:
+    at = datetime.fromisoformat(time) if time else datetime.now()
+    return fetch_marine(lon, lat, at)
+
+
+@app.post("/api/coast/drift")
+def coast_drift(req: SeaDriftRequest) -> dict:
+    s = state()
+    try:
+        r0, c0, moved = snap_to_sea(s.region, req.point)
+    except CoastError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    sim = simulate_sea(s.region, (r0, c0), SeaParams(req.current_ms, req.current_dir, req.wind_ms, req.wind_dir,
+                                                     req.floating, req.water_temp_c, tuple(req.hours)))
+    results = summarize_sea(s.region, sim)
+    for r in results:
+        for p in r["points"]:
+            p["mgrs"] = describe(p["lat"], p["lon"])["mgrs"]
+    lon, lat = s.region.rowcol_to_lonlat(r0, c0)
+    return {"start": [float(lon), float(lat)], "snapped_m": round(moved, 1), "results": results,
+            "limits": [
+                "Akıntı ve rüzgâr tek noktadan alınır, bölge içinde sabit kabul edilir.",
+                "Kıyıya yakın akıntı, dalga kırılması, gelgit ve dip akıntısı modelde yok.",
+                "Leeway katsayıları suda kişi (PIW) için kaba aralıklardır.",
+                "Batmış ceset yüzeye çıkana kadar yerinde kabul edilir.",
+                "Sonuç kesin konum değil, öncelikli arama alanıdır.",
+            ]}
 
 
 # Çevrimdışı altlık (prepare_basemap.py ile hazırlandıysa): PMTiles dosyası, yazı tipleri, semboller.

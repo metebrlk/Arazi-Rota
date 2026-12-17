@@ -1,7 +1,7 @@
 // Suda kaybolan kişi: akıntıyla sürüklenme olasılığı, takılma noktaları, debi ve yağış verisi.
 "use strict";
 
-const water = { point: null, marker: null, result: null, hour: null, markers: [], cond: null };
+const water = { point: null, marker: null, result: null, hour: null, markers: [], cond: null, kind: "river" };
 const DRIFT_COLORS = ["#fff7bc", "#fec44f", "#fe9929", "#d95f0e", "#993404"];
 
 function addWaterOverlays() {
@@ -27,13 +27,14 @@ function currentResult() {
 function driftCells() {
   const r = currentResult();
   if (!r) return EMPTY;
-  const max = Math.max(...r.cells.map((c) => c[2]), 1e-9);
-  return { type: "FeatureCollection", features: r.cells.map(([lon, lat, p]) => ({
+  const cells = r.cells ?? r.bins;
+  const max = Math.max(...cells.map((c) => c[2]), 1e-9);
+  return { type: "FeatureCollection", features: cells.map(([lon, lat, p]) => ({
     type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
     properties: { p, r: Math.sqrt(p / max) } })) };
 }
 function snagPoints() {
-  if (!water.result) return EMPTY;
+  if (!water.result?.snags) return EMPTY;
   return { type: "FeatureCollection", features: water.result.snags.map((s) => ({
     type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] }, properties: s })) };
 }
@@ -55,6 +56,10 @@ async function setWaterPoint(p) {
   water.point = p;
   $("driftBtn").disabled = false;
   $("condBtn").disabled = false;
+  if (water.kind === "sea") {
+    $("waterPoint").textContent = `${fmtDD(p)} · ${fmtMgrs(p)}`;
+    return;
+  }
   await busy(async () => {
     const info = await api(`water/info?lon=${p[0]}&lat=${p[1]}`);
     water.point = [info.lon, info.lat];
@@ -69,6 +74,7 @@ async function setWaterPoint(p) {
 $("condBtn").addEventListener("click", () => busy(async () => {
   const p = water.point;
   if (!p) return;
+  if (water.kind === "sea") return fetchSea(p);
   const t = $("fallTime").value;
   const c = await api(`water/conditions?lon=${p[0]}&lat=${p[1]}${t ? `&time=${encodeURIComponent(t)}` : ""}`);
   water.cond = c;
@@ -116,17 +122,17 @@ function parseDischarge() {
   return q.slice(0, 10);
 }
 
+const nums = (id) => $(id).value.split(/[,;\s]+/).map(Number).filter(Number.isFinite);
 $("driftBtn").addEventListener("click", () => busy(async () => {
   if (!water.point) return;
-  const res = await api("water/drift", {
-    point: water.point,
-    discharge: parseDischarge(),
-    floating: $("floating").value === "1",
-    water_temp_c: Number($("waterTemp").value),
-    hours: [1, 6, 24, 72],
-  });
+  const common = { point: water.point, floating: $("floating").value === "1",
+    water_temp_c: Number($("waterTemp").value), hours: [1, 6, 24, 72] };
+  const res = water.kind === "sea"
+    ? await api("coast/drift", { ...common, current_ms: nums("curSpeed"), current_dir: nums("curDir"),
+        wind_ms: nums("windSpeed"), wind_dir: nums("windDir") })
+    : await api("water/drift", { ...common, discharge: parseDischarge() });
   water.result = res;
-  map.getSource("river")?.setData(res.river);
+  map.getSource("river")?.setData(res.river ?? EMPTY);
   map.getSource("snags")?.setData(snagPoints());
   const labels = { 1: "1 sa", 6: "6 sa", 24: "1 gün", 72: "3 gün" };
   $("driftTimes").hidden = false;
@@ -150,6 +156,7 @@ function showDriftHour(h) {
       <span><b>${pct(p.probability)}</b> olasılık · akış yönünde ${p.km} km
       ${p.features.length ? ` · ${p.features.join(", ")}` : ""}<br>
       <span class="mono">${p.mgrs}</span>${p.stuck_probability > 0.01 ? ` · takılmış olma ${pct(p.stuck_probability)}` : ""}</span></li>`).join("");
+  if (water.kind === "sea") return renderSea(r, pct);
   const i = water.result.info;
   $("driftResult").hidden = false;
   $("driftResult").innerHTML = `<dl>
@@ -171,10 +178,63 @@ $("clearWater").addEventListener("click", clearWater);
 function clearWater() {
   water.marker?.remove();
   clearMarkers(water.markers);
-  Object.assign(water, { point: null, marker: null, result: null, hour: null, cond: null });
+  Object.assign(water, { point: null, marker: null, result: null, hour: null, cond: null, kind: water.kind });
   ["river", "drift", "snags"].forEach((id) => map.getSource(id)?.setData(EMPTY));
   ["driftResult", "condResult", "driftTimes"].forEach((id) => ($(id).hidden = true));
   $("waterPoint").textContent = "Nokta seçilmedi";
   $("driftBtn").disabled = true;
   $("condBtn").disabled = true;
 }
+
+// ------------------------------------------------------------------ deniz / kıyı
+segment("waterKind", (v) => {
+  clearWater();
+  water.kind = v;
+  $("seaBox").hidden = v !== "sea";
+  $("dischargeBox").hidden = v === "sea";
+  $("waterHint").textContent = v === "sea"
+    ? "Kişinin denize düştüğü ya da en son görüldüğü yere tıklayın. Kara üzerindeyse en yakın deniz hücresine taşınır."
+    : "Kişinin suya düştüğü ya da en son suda görüldüğü yere tıklayın. Nokta en yakın akarsuya taşınır.";
+});
+
+async function fetchSea(p) {
+  const t = $("fallTime").value;
+  const c = await api(`coast/conditions?lon=${p[0]}&lat=${p[1]}${t ? `&time=${encodeURIComponent(t)}` : ""}`);
+  const lines = [];
+  if (c.current_ms?.length) {
+    const r2 = (a) => a.map((x) => Math.round(x * 100) / 100);
+    $("curSpeed").value = r2(c.current_ms).join(", ");
+    $("curDir").value = c.current_dir.map(Math.round).join(", ");
+    $("windSpeed").value = r2(c.wind_ms).join(", ");
+    $("windDir").value = c.wind_dir.map(Math.round).join(", ");
+    const avg = (a) => (a.reduce((s, x) => s + x, 0) / a.length).toFixed(2);
+    lines.push(`<b>${c.current_ms.length} saatlik seri</b> yüklendi. Ortalama akıntı ${avg(c.current_ms)} m/s,
+      ortalama rüzgâr ${avg(c.wind_ms)} m/s.`);
+    lines.push(`<span class="muted">${c.sources.join(" · ")}</span>`);
+  }
+  if (c.errors?.length) lines.push(`<span style="color:var(--accent)">${c.errors.map(escapeHtml).join("<br>")}</span>`);
+  $("condResult").hidden = false;
+  $("condResult").innerHTML = lines.join("<br>");
+}
+
+function renderSea(r, pct) {
+  const rows = r.points.map((p, i) => `<li data-lon="${p.lon}" data-lat="${p.lat}">
+      <span class="num" style="background:#993404">${i + 1}</span>
+      <span><b>${pct(p.probability)}</b> olasılık${p.beached > 0.01 ? ` · kıyıya vurmuş ${pct(p.beached)}` : ""}<br>
+      <span class="mono">${p.mgrs}</span></span></li>`).join("");
+  $("driftResult").hidden = false;
+  $("driftResult").innerHTML = `<dl>
+      <dt>Başlangıca uzaklık</dt><dd>${r.median_km} km (aralık ${r.range_km[0]}–${r.range_km[1]} km)</dd>
+      <dt>Kıyıya vurmuş</dt><dd>${pct(r.beached)}</dd>
+      ${r.sunk > 0 ? `<dt>Henüz batık (yerinde)</dt><dd>${pct(r.sunk)}</dd>` : ""}
+      <dt>Bölgeden çıkmış</dt><dd>${pct(r.exited)}</dd>
+    </dl>
+    <div class="small muted">Noktalar ${r.bin_m} m'lik kareler. Aralık: parçacıkların %10–%90'ı.</div>
+    <h3>Öncelikli arama alanları</h3>
+    <ul class="list">${rows || "<li>Nokta yok</li>"}</ul>
+    <div class="small muted">${water.result.limits.join(" ")}</div>`;
+  $("driftResult").querySelectorAll("li[data-lon]").forEach((li) =>
+    li.addEventListener("click", () => flyTo(Number(li.dataset.lon), Number(li.dataset.lat))));
+}
+
+$("sheetBtn2").addEventListener("click", openSheet);

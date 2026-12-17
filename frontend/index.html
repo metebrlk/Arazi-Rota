@@ -86,6 +86,8 @@
           <input id="rubble" type="range" min="0.05" max="1" step="0.05" value="0.5">
         </label>
         <label class="check"><input type="checkbox" id="usePaths" checked> OSM yol ve patikalarını kullan</label>
+        <label class="check" id="useDamageLbl" hidden title="Copernicus EMS EMSR648 hasar derecelendirmesi: yıkılan binaların yanındaki yollar yavaşlar, kapalı yollar geçilmez">
+          <input type="checkbox" id="useDamage"> Deprem hasar verisini kullan (Copernicus EMSR648)</label>
         <p class="muted small">Enkaz ayarı araç yollarına da uygulanır. Bu ayarlar Kayıp kişi sekmesinde de geçerlidir.</p>
       </details>
       <details id="trackBox">
@@ -153,7 +155,11 @@
       </div>
 
       <div id="waterBox" hidden>
-        <p class="hint">Kişinin suya düştüğü ya da en son suda görüldüğü yere tıklayın. Nokta en yakın akarsuya taşınır.</p>
+        <div class="seg small" id="waterKind" hidden>
+          <button data-v="river" class="active">Akarsu</button>
+          <button data-v="sea">Deniz / kıyı</button>
+        </div>
+        <p class="hint" id="waterHint">Kişinin suya düştüğü ya da en son suda görüldüğü yere tıklayın. Nokta en yakın akarsuya taşınır.</p>
         <p id="waterPoint" class="mono small">Nokta seçilmedi</p>
         <label>Kişinin durumu
           <select id="floating">
@@ -169,13 +175,25 @@
             <input type="number" id="waterTemp" min="0" max="35" step="0.5" value="12">
           </label>
         </div>
-        <label>Debi (m³/s): <span class="muted small" id="qHint">elle girin ya da internetten çekin</span>
+        <label id="dischargeBox">Debi (m³/s): <span class="muted small" id="qHint">elle girin ya da internetten çekin</span>
           <input type="text" id="discharge" value="20" title="Tek değer ya da günlük seri: 20, 35, 60">
         </label>
+        <div id="seaBox" hidden>
+          <div class="row2">
+            <label>Akıntı hızı (m/s)<input type="text" id="curSpeed" value="0.15"></label>
+            <label>Akıntı yönü (°, gittiği)<input type="text" id="curDir" value="0" title="0 = kuzeye, 90 = doğuya"></label>
+          </div>
+          <div class="row2">
+            <label>Rüzgâr (m/s)<input type="text" id="windSpeed" value="4"></label>
+            <label>Rüzgâr yönü (°, geldiği)<input type="text" id="windDir" value="225" title="225 = güneybatıdan"></label>
+          </div>
+          <p class="muted small" id="seaHint">Tek değer ya da saatlik seri girilebilir. İnternetten çekilince saatlik seri dolar.</p>
+        </div>
         <div class="buttons">
-          <button id="condBtn" disabled title="GloFAS debisi, yağış ve hava sıcaklığı (internet gerekir)">Debi ve yağışı çek</button>
+          <button id="condBtn" disabled title="GloFAS debisi, yağış ve hava sıcaklığı (internet gerekir)">Verileri çek</button>
           <button id="driftBtn" disabled class="primary">Sürüklenmeyi hesapla</button>
           <button id="clearWater">Temizle</button>
+          <button id="sheetBtn2" title="Yazdırılabilir görev kartı">Görev kartı</button>
         </div>
         <div id="condResult" class="result small" hidden></div>
         <div class="seg small" id="driftTimes" hidden></div>

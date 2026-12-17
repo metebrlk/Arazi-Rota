@@ -274,10 +274,9 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-$("sheetBtn").addEventListener("click", () => {
-  const route = primaryRoute();
-  if (!route) return;
-  const mapImg = map.getCanvas().toDataURL("image/png");
+function sheetRouteSection() {
+  const route = state.multi ? null : primaryRoute();
+  if (!route) return "";
   const prof = profileImage();
   const s = route.properties.stats;
   const p = route.properties.params;
@@ -291,6 +290,65 @@ $("sheetBtn").addEventListener("click", () => {
       <td>${Math.round(profile.elevation_m[idx])} m</td><td>${leg}</td><td>${legT}</td><td>${fmtTime(profile.time_s[idx])}</td></tr>`;
   }).join("");
   const lc = s.landcover.slice(0, 4).map((c) => `${escapeHtml(c.name)} %${c.percent}`).join(", ");
+  return `<h2>Yaya rotası</h2>
+    <div class="meta">Model: ${p.model}, hız ${p.speed_factor}, azami eğim ${p.max_slope_deg}°, enkaz ${p.rubble_factor}</div>
+    <div class="grid">
+      <div>Mesafe<b>${fmtKm(s.distance_m)}</b></div><div>Tahmini süre<b>${fmtTime(s.duration_s)}</b></div>
+      <div>Tırmanış / iniş<b>${Math.round(s.ascent_m)} / ${Math.round(s.descent_m)} m</b></div><div>En dik nokta<b>${s.max_slope_deg}°</b></div>
+    </div>
+    <h2>Yükseklik profili</h2><img class="prof" src="${prof}">
+    <h2>Noktalar</h2>
+    <table><tr><th>Nokta</th><th>MGRS</th><th>Enlem, boylam</th><th>Yükseklik</th><th>Bacak</th><th>Bacak süresi</th><th>Toplam süre</th></tr>${wpRows}</table>
+    <div style="margin-top:6px">Zemin: ${lc}</div>`;
+}
+
+function sheetMultiSection() {
+  if (!state.multi) return "";
+  const s = state.multi.summary;
+  const v = (typeof vehicles !== "undefined" && vehicles[$("vehicle").value]?.name) || "Araç";
+  const modeName = state.travel.mode === "arac" ? "Sadece araç" : "Araç + yürüyüş";
+  const pts = state.waypoints.map((p, i) => `<tr><td>${i === 0 ? "Başlangıç" : i === state.waypoints.length - 1 ? "Bitiş" : `Ara ${i}`}</td>
+    <td class="m">${fmtMgrs(p)}</td><td class="m">${p[1].toFixed(5)}, ${p[0].toFixed(5)}</td></tr>`).join("");
+  const car = state.multi.segments.find((f) => f.properties.kind === "arac");
+  const types = car ? car.properties.by_type.map((t) => `${escapeHtml(t.name)} ${fmtKm(t.distance_m)}`).join(", ") : "";
+  return `<h2>Rota: ${modeName} (${escapeHtml(v)})</h2>
+    <div class="grid">
+      <div>Araçla<b>${fmtKm(s.car_m)} · ${fmtTime(s.car_s)}</b></div>
+      <div>Yürüyerek<b>${fmtKm(s.walk_m)} · ${fmtTime(s.walk_s)}</b></div>
+      <div>Toplam süre<b>${fmtTime(s.total_s)}</b></div>
+      <div>Park yeri<b class="m">${s.park ? fmtMgrs(s.park) : "-"}</b></div>
+    </div>
+    <table style="margin-top:6px"><tr><th>Nokta</th><th>MGRS</th><th>Enlem, boylam</th></tr>${pts}</table>
+    ${types ? `<div style="margin-top:6px">Yol türleri: ${types}</div>` : ""}`;
+}
+
+function sheetWaterSection() {
+  if (typeof water === "undefined" || !water.result) return "";
+  const r = water.result.results.find((x) => x.hours === water.hour);
+  if (!r) return "";
+  const sea = water.kind === "sea";
+  const label = { 1: "1 saat", 6: "6 saat", 24: "1 gün", 72: "3 gün" }[r.hours] ?? `${r.hours} saat`;
+  const pct = (x) => `%${Math.round(x * 100)}`;
+  const params = sea
+    ? `Akıntı ${escapeHtml($("curSpeed").value.split(",")[0])} m/s, rüzgâr ${escapeHtml($("windSpeed").value.split(",")[0])} m/s (ilk saat)`
+    : `Debi ${escapeHtml($("discharge").value)} m³/s`;
+  const rows = r.points.map((p, i) => `<tr><td>${i + 1}</td><td class="m">${p.mgrs}</td><td>${pct(p.probability)}</td>
+    <td>${sea ? (p.beached > 0.01 ? `kıyıya vurmuş ${pct(p.beached)}` : "") : `${p.km} km · ${escapeHtml(p.features.join(", "))}`}</td></tr>`).join("");
+  return `<h2>${sea ? "Denizde" : "Akarsuda"} sürüklenme: ${label} sonra</h2>
+    <div class="meta">Düşme: <span class="m">${fmtMgrs(water.point)}</span> · ${escapeHtml($("fallTime").value.replace("T", " "))} ·
+      ${$("floating").value === "1" ? "yüzüyor / can yelekli" : "batmış olabilir"} · su ${escapeHtml($("waterTemp").value)} °C · ${params}</div>
+    <div class="grid">
+      <div>En olası uzaklık<b>${r.median_km} km</b></div><div>%10–%90 aralık<b>${r.range_km[0]}–${r.range_km[1]} km</b></div>
+      <div>${sea ? "Kıyıya vurmuş" : "Takılmış"}<b>${pct(sea ? r.beached : r.stuck)}</b></div><div>Bölgeden çıkmış<b>${pct(r.exited)}</b></div>
+    </div>
+    <table style="margin-top:6px"><tr><th>#</th><th>MGRS</th><th>Olasılık</th><th>Not</th></tr>${rows}</table>
+    <div class="warn">${water.result.limits.map(escapeHtml).join(" ")}</div>`;
+}
+
+function openSheet() {
+  const body = sheetRouteSection() + sheetMultiSection() + sheetWaterSection();
+  if (!body && !extra.lz.result && !extra.prob) return toast("Görev kartı için önce bir rota ya da sürüklenme hesaplayın.", true);
+  const mapImg = map.getCanvas().toDataURL("image/png");
   let extraHtml = "";
   if (extra.lz.result?.candidates?.length) {
     extraHtml += `<h2>İniş alanı adayları</h2><table><tr><th>#</th><th>MGRS</th><th>Alan</th><th>Eğim</th><th>Zemin</th></tr>` +
@@ -298,7 +356,7 @@ $("sheetBtn").addEventListener("click", () => {
         <td>${Math.round(c.area_m2 / 100) / 100} ha</td><td>${c.mean_slope_deg}°</td><td>${escapeHtml(c.landcover_name)}</td></tr>`).join("") + "</table>";
   }
   if (extra.prob?.sectors?.length) {
-    extraHtml += `<h2>Arama sektörleri</h2><table><tr><th>Öncelik</th><th>Merkez (MGRS)</th><th>POA</th><th>Alan</th></tr>` +
+    extraHtml += `<h2>Arama sektörleri (karada)</h2><table><tr><th>Öncelik</th><th>Merkez (MGRS)</th><th>POA</th><th>Alan</th></tr>` +
       extra.prob.sectors.map((x) => `<tr><td>${x.priority}</td><td class="m">${x.mgrs}</td><td>%${x.poa_percent}</td><td>${x.area_km2} km²</td></tr>`).join("") + "</table>";
   }
   const now = new Date().toLocaleString("tr-TR");
@@ -312,25 +370,20 @@ $("sheetBtn").addEventListener("click", () => {
     .warn{font-size:11px;color:#555;margin-top:10px} @media print{button{display:none}}
   </style></head><body>
     <button onclick="print()">Yazdır / PDF</button>
-    <h1>Görev kartı: yaya rotası</h1>
-    <div class="meta">${escapeHtml(state.region.name)} · ${now} · Model: ${p.model}, hız ${p.speed_factor}, azami eğim ${p.max_slope_deg}°, enkaz ${p.rubble_factor}</div>
-    <div class="grid">
-      <div>Mesafe<b>${fmtKm(s.distance_m)}</b></div><div>Tahmini süre<b>${fmtTime(s.duration_s)}</b></div>
-      <div>Tırmanış / iniş<b>${Math.round(s.ascent_m)} / ${Math.round(s.descent_m)} m</b></div><div>En dik nokta<b>${s.max_slope_deg}°</b></div>
-    </div>
+    <h1>Görev kartı</h1>
+    <div class="meta">${escapeHtml(state.region.name)} · ${now}</div>
     <h2>Harita</h2><img class="map" src="${mapImg}">
-    <h2>Yükseklik profili</h2><img class="prof" src="${prof}">
-    <h2>Noktalar</h2>
-    <table><tr><th>Nokta</th><th>MGRS</th><th>Enlem, boylam</th><th>Yükseklik</th><th>Bacak</th><th>Bacak süresi</th><th>Toplam süre</th></tr>${wpRows}</table>
-    <div style="margin-top:6px">Zemin: ${lc}</div>
+    ${body}
     ${extraHtml}
-    <div class="warn">Süreler Tobler yürüyüş fonksiyonu ve arazi katsayılarıyla tahmin edilmiştir; dinlenme molası dahil değildir.
-      30 m çözünürlüklü veri küçük engelleri göstermez. Veri: Copernicus DEM GLO-30, ESA WorldCover 2021, © OpenStreetMap katkıcıları.</div>
+    <div class="warn">Süreler ve olasılıklar model tahminidir; dinlenme molası, trafik ve yol kapanması dahil değildir.
+      30 m çözünürlüklü veri küçük engelleri göstermez. Veri: Copernicus DEM GLO-30, ESA WorldCover 2021,
+      © OpenStreetMap katkıcıları${typeof water !== "undefined" && water.result ? ", GloFAS / Open-Meteo" : ""}.</div>
   </body></html>`;
   const w = window.open("", "_blank");
   if (!w) return toast("Açılır pencere engellendi. Tarayıcıda bu site için izin verin.", true);
   w.document.write(html);
   w.document.close();
-});
+}
+$("sheetBtn").addEventListener("click", openSheet);
 
 loadProfiles();
