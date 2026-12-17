@@ -1,0 +1,8 @@
+{
+  "id": "samandag",
+  "name": "Hatay - Samandağ kıyısı ve Asi ağzı",
+  "bbox": [35.62, 35.88, 36.08, 36.28],
+  "crs": "EPSG:32637",
+  "resolution_m": 30,
+  "notes": "Samandağ sahili, Asi Nehri'nin denize döküldüğü yer ve açığındaki deniz. Kıyı sürüklenme modülü için. Güneyde Suriye sınırı (Keldağ) kapsam dışı tutulmalı; bölge içinde kalan sınır ötesi kara alanı sadece kara/deniz maskesi için kullanılır."
+}
