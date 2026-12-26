@@ -105,7 +105,7 @@ eğimlerine göre üç banda ayrılır. Sadece tamamen bölge içinde kalan pati
   arazide (<5°, n = 40) biraz önde (%78 ve %73).
 - %30 eğim sınırı sonucu değiştirmedi. Tobler fonksiyonu 30° üstü yamaçları zaten çok yavaş
   saydığından en iyi rotalar oralardan geçmiyor.
-- Örneklemin %90'ı toprak yol (`track`). Bunlar çoğunlukla tarla ve orman yolu olduğu için
+- Örneklemin %98.7'si (296/300) toprak yol (`track`). Bunlar çoğunlukla tarla ve orman yolu olduğu için
   arazi örtüsü katsayılarını sınamak açısından zayıf bir örneklem. Bölgede yaya patikası (`path`,
   `footway`) sayısı az (~160).
 
@@ -283,9 +283,8 @@ gürültüsü akışı saptıramaz. Akarsunun bölgeye girdiği kenar hücreleri
 savak/regülatör (%40-60) ve çağlayanlar takılma noktası olarak eklenir. Akış yolu denize ulaşınca biter.
 
 **Sınırlar.** Derinlik (batimetri), dip malzemesi ve gerçek kesit yoktur; baraj, regülatör ve savaklar
-bilinmez; kollardan gelen ek debi ihmal edilir; takılma olasılıkları, dip hızı oranı ve derece-gün
-aralığı literatürden esinlenen kaba değerlerdir ve kalibre edilmemiştir. Bölgede deniz kıyısı yoktur,
-kıyı akıntısı (Copernicus Marine) ve rüzgâr sürüklenmesi (leeway) bu yüzden uygulanmadı. Çıktı bir
+OSM'de kayıtlı değilse bilinmez; kollardan gelen ek debi ihmal edilir; takılma olasılıkları, dip hızı oranı ve derece-gün
+aralığı literatürden esinlenen kaba değerlerdir ve kalibre edilmemiştir. Denizde sürüklenme ayrı bir modüldür (bkz. 7.7). Çıktı bir
 "öncelikli arama koridoru"dur; sahada uzman (AFAD, DSİ, dalgıç ekipler) yargısının yerini tutmaz.
 
 ### 7.7 Denizde sürüklenme (kıyı modülü)
@@ -335,7 +334,8 @@ daha çok vaka gerekir.
 1. **GLO-30 bir yüzey modelidir (DSM).** Bina ve ağaç tepelerini içerir. Kentte binalar "tepe",
    ormanda ağaçlar yükseklik farkı olarak görünür, bu da eğimi şişirebilir.
 2. **WorldCover 2021, depremden öncesidir.** Yıkılan binalar, açılan çadır kentler ve yeni yollar
-   yansımaz. Enkaz katsayısı tüm yapılaşmış alana eşit uygulanır, hasar haritası kullanılmaz.
+   yansımaz. Enkaz katsayısı, EMSR648 hasar verisinin kapsamadığı
+   yapılaşmış alanlara eşit uygulanır (bkz. 7.8).
 3. **30 m çözünürlük** dar patikaları, istinat duvarlarını ve küçük dereleri kaçırabilir.
 4. **Tobler fonksiyonu** patikada yürüyen sağlıklı yetişkinler için türetilmiştir. Yük, gece ve
    yorgunluk tek bir hız katsayısıyla temsil edilir.

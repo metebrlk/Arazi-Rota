@@ -104,7 +104,7 @@ Kodu adım adım öğrenmek için: [docs/egitim](docs/egitim/README.md)
 
 ### OSM yol ve patikalarını eklemek
 
-Repodaki Antakya verisinde OSM katmanı boştur. Eklemek için (internet gerekir, ~1 dk):
+Hazır bölgelerin OSM verisi repoda vardır. Güncellemek için (internet gerekir, ~1 dk):
 
 ```bash
 python scripts/prepare_region.py regions/antakya.json
