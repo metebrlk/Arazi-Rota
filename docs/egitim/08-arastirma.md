@@ -53,7 +53,7 @@ belirleyici, arazi örtüsü bu çözünürlükte ve bu veriyle ayırt edilemiyo
 
 ## Jüri sorarsa
 **"OSM patikası insanların gerçekten yürüdüğü yol mu?"**
-Tam değil, ve bu çalışmanın en zayıf yeri. Örneklemin yaklaşık %90'ı tarla ve orman yolu; bunlar parsel
+Tam değil, ve bu çalışmanın en zayıf yeri. Örneklemin yaklaşık %98'i toprak yol (tarla ve orman yolu); bunlar parsel
 sınırlarına göre de çizilir. Bulgumuz "eğim, var olan yolların güzergahını açıklıyor" şeklinde okunmalı.
 
 **"Arazi örtüsü etkisiz mi yani?"**

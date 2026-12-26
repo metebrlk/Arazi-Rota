@@ -20,7 +20,7 @@ Adımlar:
 
 Önemli sınırlar (raporda açıkça yazılmalı):
 - Batimetri (derinlik), dip malzemesi ve gerçek kesit verisi yok. Hız tahmini mertebe düzeyindedir.
-- Baraj, regülatör, savak OSM'den alınmadığı için bilinmez.
+- Baraj, regülatör ve savak yalnız OSM'de kayıtlıysa bilinir (osm_water.geojson).
 - Kollardan gelen ek debi ihmal edilir (debi düşme noktasındaki değerdir).
 - Katsayılar (takılma olasılıkları, dip hızı oranı, ADD) literatürden esinlenen kaba
   değerlerdir ve kalibre edilmemiştir. Sonuç "kesin konum" değil "arama önceliği"dir.

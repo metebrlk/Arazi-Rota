@@ -490,7 +490,7 @@ def water_drift(req: DriftRequest) -> dict:
                  "ends_at_sea": bool(sea_mask(s.region).ravel()[path.nodes[-1]])},
         "limits": [
             "Derinlik (batimetri), dip malzemesi ve gerçek nehir kesiti verisi yok; hız mertebe düzeyinde tahmindir.",
-            "Baraj, regülatör ve savaklar modelde yok.",
+            "Baraj, regülatör ve savaklar yalnız OSM'de kayıtlıysa hesaba katılır.",
             "Kollardan katılan debi ihmal edildi.",
             "Takılma olasılıkları ve yüzeye çıkış kuralı kaba değerlerdir, kalibre edilmemiştir.",
             "Sonuç kesin konum değil, öncelikli arama koridorudur.",

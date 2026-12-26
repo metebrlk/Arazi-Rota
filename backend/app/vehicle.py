@@ -341,7 +341,8 @@ def snap(region: Region, mask: np.ndarray, lonlat, max_m: float = 1500.0) -> tup
 def mixed_graph(car: CostGraph, walk: CostGraph, park_s: float = PARK_SECONDS) -> csr_matrix:
     n = car.shape[0] * car.shape[1]
     drivable = drivable_mask(car).ravel().astype(float)
-    transfer = diags(np.where(drivable > 0, park_s, 0.0), format="csr")
+    # Seyrek matriste 0 "kenar yok" demektir: park süresi 0 ise geçiş kenarları silinmesin
+    transfer = diags(np.where(drivable > 0, max(park_s, 1e-3), 0.0), format="csr")
     transfer.eliminate_zeros()
     return bmat([[car.forward, transfer], [None, walk.forward]], format="csr")
 

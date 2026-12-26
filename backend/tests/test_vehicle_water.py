@@ -62,6 +62,17 @@ def test_mixed_route_splits_car_and_walk(region, graphs, vgraphs):
     assert s["total_s"] <= walk_only["summary"]["total_s"] + 1
 
 
+def test_mixed_route_with_zero_park_time(region, graphs, vgraphs):
+    """Park süresi 0 iken de araçtan yürüyüşe geçilebilmeli ve park yeri değişmemeli."""
+    h, w = region.shape
+    points = [_cell_lonlat(region, 10, int(w * 0.5)), _cell_lonlat(region, int(h * 0.3), int(w * 0.85))]
+    car, walk = vgraphs.get("binek", False, 1.0), graphs.get(CostParams())
+    zero = plan(region, "karisik", points, car, walk, park_s=0)["summary"]
+    two_min = plan(region, "karisik", points, car, walk, park_s=120)["summary"]
+    assert zero["park"] == two_min["park"]
+    assert abs(two_min["total_s"] - zero["total_s"] - 120) < 1
+
+
 def test_car_mode_snaps_to_road(region, vgraphs):
     h, w = region.shape
     col = int(w * 0.5)
