@@ -12,6 +12,8 @@ Projenin kalbi: "buradan oraya yürümek ne kadar sürer" sorusunu bir graf prob
 Arazi modelinde hız ayrıca çarpılır: orman 0.55, çalılık 0.65, tarım 0.80, yol 1.0... ve deprem
 senaryosu için yapılaşmış alanda *enkaz katsayısı* (varsayılan 0.5). Bu değerler `costmodel.py`'de.
 Araştırma kısmında bunların veriyle desteklenmediğini bulduk (Ders 8), bu yüzden ayarlanabilirler.
+Antakya merkezinde enkaz katsayısının yerine gerçek hasar verisi de kullanılabilir (Ders 12).
+Araç için aynı graf fikri, eğim yerine yol türüyle kurulur (Ders 9).
 
 ## Izgaradan grafa
 - Her piksel bir **düğüm**. Antakya'da 927 x 915 ≈ 850 bin düğüm.
@@ -21,7 +23,7 @@ Araştırma kısmında bunların veriyle desteklenmediğini bulduk (Ders 8), bu 
 - Geçilemez: su, veri yok, azami eğimden dik kenar → kenar hiç eklenmez.
 
 `graph.py → build_graph`, döngü yerine **numpy dilimleme** ile çalışır: "bütün piksellerin sağ
-komşusu" tek bir dizi işlemidir. Bu yüzden 13 milyon kenar 0.6 sn'de kurulur. Python döngüsüyle
+komşusu" tek bir dizi işlemidir. Bu yüzden 13 milyon kenar 1 sn'nin altında kurulur. Python döngüsüyle
 dakikalar sürerdi.
 
 ## Dijkstra
@@ -34,7 +36,23 @@ Bir kaynaktan tüm düğümlere en kısa süreyi bulan klasik algoritma (önceli
 2. `graph.py`'de `NEIGHBORS = NEIGHBORS_8` yapıp arayüzde bir rotaya bak. Ne değişti? Geri al.
 3. `test_graph.py → test_knight_moves_do_not_jump_over_barrier` testini oku: neyi koruyor?
 
+## Jüri sorarsa
+**"Neden A* değil de Dijkstra?"**
+Dijkstra tek çalıştırmada bütün noktalara süreyi verir; arama alanı ve iniş alanı sıralaması da aynı sonucu
+kullanır. Süre zaten 1 saniyenin altında, A*'ın hız kazancına ihtiyaç yok.
+
+**"Tobler fonksiyonu arama-kurtarma ekibi için uygun mu?"**
+Tam değil. Patikada yürüyen sağlıklı yetişkinler için türetilmiştir. Yük, gece ve sedye için tek bir hız katsayısı
+kullanıyoruz (ör. sedye 0,45); bu katsayılar ölçülmüş değil, varsayımdır.
+
 ## Kendini test et
 - Neden düğüm başına 16 kenar, neden 4 değil?
 - Graf neden "seyrek matris" (csr_matrix) olarak tutuluyor?
 - Yönlü modelde "buradan oraya" ile "oradan buraya" süreleri neden farklı?
+
+<details><summary>Cevaplar</summary>
+
+- 4 komşuyla rota yalnız dik açılarla döner, gerçek mesafeden %40'a kadar uzun çıkabilir. 16 yön bunu azaltır.
+- 850 bin x 850 bin'lik tablonun neredeyse tamamı boştur; yalnız var olan ~13,5 milyon kenar saklanır.
+- Bir yöndeki çıkış, öbür yönde iniştir ve hızları farklıdır.
+</details>

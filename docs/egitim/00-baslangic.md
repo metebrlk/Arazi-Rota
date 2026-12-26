@@ -13,7 +13,11 @@ cd backend
 uvicorn app.main:app --reload     # http://localhost:8000
 pytest -q                         # testler
 ```
-`--reload`: kodu kaydettiğinde sunucu kendini yeniden başlatır.
+`--reload`: kodu kaydettiğinde sunucu kendini yeniden başlatır. Windows'ta kısa yol: repo kökündeki
+`baslat.bat`. Başka bölge açmak için `baslat.bat samandag` (bölgeler: `antakya`, `amanos`, `samandag`).
+
+Sonraki derslerde "`deneme.py` olarak kaydet" denince dosyayı `backend/` içine koy ve oradan çalıştır.
+İşin bitince sil, repoya ekleme.
 
 ## Mimari (tek cümleyle)
 Tarayıcıdaki **ön yüz** (HTML + JavaScript, `frontend/`) haritayı çizer ve kullanıcı tıklamalarını
@@ -27,11 +31,20 @@ Tarayıcı (MapLibre)  --POST /api/route {points, params}-->  FastAPI (main.py)
                      <------------- GeoJSON + istatistik ------
 ```
 
-## Bir rotanın yolculuğu
+## Hangi dosya ne yapıyor?
+| Grup | Dosyalar | Ders |
+|---|---|---|
+| Temel | `region.py`, `coords.py`, `costmodel.py`, `graph.py`, `routing.py` | 1-4 |
+| Alan ve saha analizi | `analysis.py`, `lpb.py`, `coverage.py`, `hlz.py`, `track.py` | 5-6 |
+| Araç ve hasar | `vehicle.py` | 9, 12 |
+| Su ve deniz | `water.py`, `coast.py`, `weather.py` | 10, 11, 13 |
+| Dışa açılan kapı | `main.py` (HTTP uç noktaları), `layers.py` (PNG), `gpx.py` | 0, 7 |
+
+## Bir yürüyüş rotasının yolculuğu
 1. `app.js` → `map.on("click")` → `handlePoint` → `addWaypoint`: nokta listeye eklenir.
 2. İki nokta olunca `updateRoute()` → `api("route", {points, params})`.
 3. `main.py` → `route()` → `_route()` → `state().graphs.get(params)`: bu parametrelerle graf daha önce
-   kurulduysa bellekten gelir, kurulmadıysa `build_graph` ile kurulur (~0.6 sn).
+   kurulduysa bellekten gelir, kurulmadıysa `build_graph` ile kurulur (1 sn'nin altında).
 4. `routing.find_route` her bacak için Dijkstra çalıştırır, yolu geri izler, istatistikleri hesaplar.
 5. Cevap GeoJSON `Feature` olarak döner; `refreshRoutes()` çizgiyi ve paneli günceller.
 
@@ -47,7 +60,23 @@ Tarayıcı (MapLibre)  --POST /api/route {points, params}-->  FastAPI (main.py)
 2. `main.py` içindeki `health()` fonksiyonuna `"version": app.version` ekle, tarayıcıda
    `/api/health` adresine bak.
 
+## Jüri sorarsa
+**"Sistemi iki cümlede anlatın."**
+Tarayıcıdaki harita tıklamaları toplar, Python sunucusu araziyi bir ağ gibi modelleyip en hızlı yolu ve arama
+alanlarını hesaplar. Harita ve arazi verisi yerelde durur, bu yüzden temel özellikler internetsiz çalışır.
+
+**"Tamamen çevrimdışı mı?"**
+Rota, arama alanı ve görüş alanı evet. Güncel debi, yağış, akıntı ve rüzgâr internetten gelir; internet yoksa
+elle girilir. Çevrimdışı altlık haritanın da önceden indirilmiş olması gerekir.
+
 ## Kendini test et
 - Ön yüz neden rotayı kendisi hesaplamıyor?
 - Graf neden önbellekte tutuluyor? Hangi durumda yeniden kurulur?
 - `/docs` sayfası nereden geliyor?
+
+<details><summary>Cevaplar</summary>
+
+- Hesap 850 bin düğümlük veri ve bilimsel Python kütüphaneleri ister; tarayıcıya taşımak yavaş ve zor olurdu.
+- Kurulumu pahalı, kullanımı ucuz olduğu için. Eğim sınırı, enkaz, hız ya da model değişince yeniden kurulur.
+- FastAPI, uç nokta tanımlarından ve Pydantic modellerinden otomatik üretir.
+</details>
