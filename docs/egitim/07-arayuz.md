@@ -1,14 +1,23 @@
 # Ders 7: Arayüz
 
 ## Yapı
-Derleme adımı yok: `index.html` + `style.css` + iki betik.
+Derleme adımı yok: `index.html` + `style.css` + dört betik.
 - `app.js`: harita, sekmeler, rota, ulaşılabilirlik, tek nokta görüş alanı, katmanlar, kısayollar.
 - `features.js`: olasılık haritası, çoklu gözcü, iniş alanı, GPX, görev kartı.
+- `travel.js`: yürüyerek / araçla / karışık mod, araç tipi, park yeri, alt sekme seçicileri.
+- `water.js`: akarsu ve deniz sürüklenmesi, internetten veri çekme, süre düğmeleri.
 - `vendor/`: MapLibre GL (harita), mgrs, pmtiles, protomaps basemaps. İnternet olmadan da yüklenir.
 
+## Dört sekme
+1. **Rota:** Yürüyerek · Araçla · Araç + yürüyüş
+2. **Kayıp kişi:** Karada (ulaşılabilirlik, olasılık) · Suda (akarsu; Samandağ'da deniz de)
+3. **Analiz:** Görüş alanı ve gözcüler · Helikopter iniş
+4. **Katman:** eğim, arazi örtüsü, yollar, akarsular, altlık harita
+
 ## Durum (state)
-Tek bir `state` nesnesi uygulamanın o anki durumunu tutar (rota noktaları, sonuçlar, açık sekme).
-Arayüz bu nesneden çizilir. Yeni bir özellik eklerken önce "durumu nerede tutacağım" diye düşün.
+`state` nesnesi uygulamanın o anki durumunu tutar (rota noktaları, sonuçlar, açık sekme).
+Arayüz bu nesneden çizilir. Su bölümünün kendi `water` nesnesi vardır. Yeni bir özellik eklerken önce "durumu
+nerede tutacağım" diye düşün.
 
 ## MapLibre kavramları
 - **Source (kaynak):** Veri. `geojson` (rota çizgisi), `image` (analiz sonuçları, PNG + 4 köşe),
@@ -32,6 +41,21 @@ statik olarak verir, karo sunucusu gerekmez.
 2. Rota rengini `ROUTE_COLORS` içinden değiştir.
 3. Kısayollara "R: rotayı ters çevir" ekle (`state.waypoints.reverse()` + `renderWaypoints()` + `updateRoute()`).
 
+## Jüri sorarsa
+**"Sahada stres altındaki biri bunu kullanabilir mi?"**
+Gerçek bir ekiple kullanılabilirlik testi yapmadık. Temel kullanım iki tıklama; ayrıntılar "Gelişmiş ayarlar"
+altında. Bir sonraki adım, ekiplerle deneyip gözlemek olmalı.
+
+**"Telefonda çalışıyor mu?"**
+Tarayıcı tabanlı ama masaüstü için tasarlandı; ayrı bir mobil sürüm yok. Sahaya GPX dosyası ve yazdırılmış
+görev kartıyla çıkılması düşünüldü.
+
 ## Kendini test et
 - Analiz sonuçları neden vektör değil PNG olarak geliyor?
 - `requestId` olmasa hangi hata görülürdü?
+
+<details><summary>Cevaplar</summary>
+
+- Yüz binlerce hücreyi çokgen olarak göndermek ağır olurdu; tek bir PNG küçük ve hızlıdır.
+- Hızlı iki tıklamada eski rotanın yenisinin üstüne yazılması: haritada yanlış rota görünürdü.
+</details>

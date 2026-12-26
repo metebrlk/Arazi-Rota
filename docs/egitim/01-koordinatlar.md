@@ -8,15 +8,15 @@ Aynı noktanın neden dört farklı şekilde yazıldığını ve projede hangisi
 |---|---|---|
 | Ondalık derece (WGS84) | 36.2025, 36.1606 | Web haritaları, GPS, API |
 | DMS | 36°12'09"N 36°09'38"E | Eski haritalar, telsiz |
-| UTM (metre) | 37N 244654E 4009871N | Hesaplar (mesafe, eğim) |
-| MGRS | 37S BA 44711 10147 | Askerî ve arama-kurtarma ekipleri |
+| UTM (metre) | 37N 244716E 4010147N | Hesaplar (mesafe, eğim) |
+| MGRS | 37S BA 44715 10146 | Askerî ve arama-kurtarma ekipleri |
 
 **Neden UTM ile hesap yapıyoruz?** Derece metre değildir: 1° boylam ekvatorda ~111 km, Antakya'da
 ~90 km. Eğim ve mesafe hesabı için her pikselin kenarı metre cinsinden sabit olmalı. Bu yüzden
 `prepare_region.py` bütün rasterleri UTM 37N'ye (EPSG:32637) çevirir.
 
 **MGRS nedir?** UTM'in kısaltılmış hali: `37S` dilim + kuşak, `BA` 100 km'lik kare, sonra 5+5 rakam
-doğu ve kuzey (metre). Telsizde "Bravo Alfa dört dört yedi..." diye okunur, ondalık dereceden
+doğu ve kuzey (metre). Telsizde "Bravo Alfa, dört dört yedi bir beş..." diye okunur, ondalık dereceden
 hata yapmaya daha az açıktır.
 
 ## Kodda
@@ -36,6 +36,22 @@ GeoJSON ve MapLibre **[boylam, enlem]** kullanır; insanlar ve GPS cihazları ge
    ekleyip bir test yaz.
 2. Arayüzde koordinat kutusuna kendi okulunun koordinatını gir (bölge dışında kalacak, ne oluyor?).
 
+## Jüri sorarsa
+**"Neden MGRS desteklediniz?"**
+Sahada koordinat telsizle söylenir. MGRS'de ondalık nokta ve eksi işareti yoktur, hepsi metre cinsindendir;
+yanlış anlaşılma ihtimali daha düşüktür.
+
+**"Projeksiyon hatası sonucu etkiler mi?"**
+UTM'de ölçek hatası dilim içinde binde bir mertebesinin altındadır. 30 m piksel ve hız varsayımlarının yanında
+önemsiz kalır.
+
 ## Kendini test et
 - Eğim hesabını derece cinsinden koordinatlarla yapsaydık ne yanlış olurdu?
 - MGRS'deki 5 rakamlı kısım kaç metre hassasiyet verir?
+
+<details><summary>Cevaplar</summary>
+
+- Bir derece boylam ile bir derece enlem farklı uzunluktadır; ayrıca yükseklik metre, yatay mesafe derece olurdu.
+  Eğim anlamsız çıkardı.
+- 5 rakam 1 metre, 4 rakam 10 metre, 3 rakam 100 metre.
+</details>
