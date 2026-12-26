@@ -61,28 +61,6 @@ Vaka 1, ilk sürüm:
 
 Vaka 2, ilk sürüm:
 
-| Saat | Medyan mesafe (km) | Denize ulaşmış | Takılı |
-|---|---|---|---|---|
-| 8 | 24 | 4.4 | %0 | %93 |
-| 8 | 72 | 4.4 | %0 | %100 |
-| 8 | 144 | 4.4 | %0 | %100 |
-| 8 | 216 | 4.7 | %1 | %98 |
-| 10 | 24 | 4.4 | %0 | %93 |
-| 10 | 72 | 4.4 | %0 | %100 |
-| 10 | 144 | 4.4 | %0 | %100 |
-| 10 | 216 | 5.3 | %2 | %96 |
-| 12 | 24 | 4.4 | %0 | %93 |
-| 12 | 72 | 4.4 | %0 | %100 |
-| 12 | 144 | 4.7 | %1 | %98 |
-| 12 | 216 | 6.0 | %4 | %95 |
-
-Gerçek: beden 9. günde (216 sa) denize döküldüğü yerde bulundu.
-
-## Vaka 2: düşük debide batmış ceset (Demirköprü benzeri)
-
-Gerçek: beden düştüğü yerden yaklaşık 20 m ileride, 3 m derinlikte bulundu (bölge dışı).
-Model, Antakya içindeki Asi noktasında 5 m³/s ile çalıştırıldı.
-
 | Saat | 100 m içinde | 500 m içinde | Medyan (m) |
 |---|---|---|---|
 | 1 | %1 | %54 | 475 |
